@@ -1,0 +1,10 @@
+{
+  "name": "estack",
+  "version": "0.4.0",
+  "description": "eStack: plan, build and run software projects with Claude. Sharpen an idea into features and an open-source architecture, set up a repo with Docker, OpenTelemetry and Grafana, build each feature test-first in its own reviewed PR, and track progress, bugs, performance and live behavior.",
+  "author": {
+    "name": "Eddie"
+  },
+  "license": "MIT",
+  "keywords": ["planning", "architecture", "tdd", "pull-requests", "opentelemetry", "grafana", "docker", "swiftui", "subagents"]
+}
