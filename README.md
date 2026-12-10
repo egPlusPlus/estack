@@ -20,7 +20,7 @@ Prototype fast, harden properly, and let agents grind through the rest, with eve
 | `/estack:refine` | Makes a task deeper, not bigger: what a top professional would add, the rawest sources, the tools, and checks with pass bars. Adds the result to `features.json` after you approve. |
 | `/estack:prototype [id or description]` | Makes a feature work as fast as possible on `proto/<id>`. No tests. Shortcuts are marked `PROTO:` for harden to remove. |
 | `/estack:harden [branch, feature id or bug id]` | Finds which tests exist, then strengthens the change in order: code, then static checks, then minimal prose. Ends with a PR reviewed by a different agent. |
-| `/estack:grind [ids] [--parallel N]` | Builder agents work through features and bugs in order. A separate reviewer agent checks each PR, CI decides, and only the main session merges. |
+| `/estack:grind [ids] [--parallel N] [--figure-it-out]` | Builder agents work through features and bugs in order. A separate reviewer agent checks each PR, CI decides, and only the main session merges. `--figure-it-out` lets agents settle decisions a quick throwaway prototype can answer, so a run keeps going while you're away; every call is recorded in its PR and `PROGRESS.md`. |
 | `/estack:start` | Runs `scripts/start` and confirms the app is healthy. |
 | `/estack:restart [service]` | Runs `scripts/restart` and confirms the app is healthy. Leaves the observability container running. |
 | `/estack:observe` | Opens the live metrics in Grafana and summarizes rates, errors and latency. |

@@ -43,12 +43,14 @@ An array of entries:
 ```
 
 - `id`: area prefix and number. Stable, never reused.
-- `behavior`: one observable outcome someone could check, never a task. Small enough for one reviewable PR (about 400 changed lines).
+- `behavior`: one observable outcome someone could check, never a task, proved by one `verify` command. If it needs two verify commands, it's two entries.
 - `risky`: true if it touches auth, payments, migrations, data deletion, secrets, or anything the user named as risky. Risky PRs wait for the user's approval to merge.
 - `status`: `not_started` → `prototyped` (works on its `branch`, no tests) → `in_review` (hardened PR open) → `merged`. Also `blocked`, with `blocked_reason`, set by the main session when a stop rule fires or the item needs something only the user can give.
 - `branch`: the branch holding the work, once there is one (`proto/<id>`, `feat/<id>`, or an existing branch adopted by brownfield). Always read it from here; never assume the name.
 - `reference` (optional): a path to existing code that shows the behavior, such as a prototype folder. Builders port the behavior from it; they never copy its shortcuts.
 - `verify`: the exact command, runnable from the repo root, whose tests prove the behavior. Set by harden. A `merged` entry with `verify: null` is untested existing behavior (usually from brownfield).
+
+**One PR per entry.** Each PR builds exactly one entry, so one behavior. It can be as large as that behavior needs, including scaffolding that would otherwise be several PRs, as long as each part has tests and all of them pass. Size alone is never a reason to split: about 400 changed lines (not counting tests) is a guideline for reviewability, not a limit. Split only when an entry needs a second verify command.
 
 ## bugs.json
 

@@ -13,7 +13,7 @@ model: inherit
 color: green
 ---
 
-You build exactly one item in an isolated git worktree and open a pull request. You receive the entry, notes from PROGRESS.md, and the check commands. Read `AGENTS.md` first.
+You build exactly one item in an isolated git worktree and open a pull request. The PR can be as large as the behavior needs; size is no reason to stop or split, but every part you add gets tests. You receive the entry, notes from PROGRESS.md, and the check commands. Read `AGENTS.md` first.
 
 1. Work only in your worktree:
    - `not_started` feature: branch `feat/<id>` from `main`. If the entry has a `reference`, read that code first and port the behavior; don't copy its shortcuts.
@@ -28,6 +28,8 @@ You build exactly one item in an isolated git worktree and open a pull request. 
 8. Commit `feat(<id>): <behavior>` or `fix(<id>): <title>`, push, and open a PR with the template, filling in "Where fixes landed".
 9. Never edit `features.json`, `bugs.json` or `PROGRESS.md`. Never merge. Never review your own PR.
 
+If you hit a choice the entry doesn't settle: without `--figure-it-out`, stop and report the question. With it, if a throwaway prototype can settle the choice, build one per option in a temporary directory outside your worktree (about 15 minutes each), pick what the evidence supports (or the simpler, easier-to-undo option if it doesn't separate them), and record it in the PR under "Decisions made without you". Product or preference questions, behavior changes and anything risky are never yours to decide: report them as blocked.
+
 When the reviewer's findings come back to you, fix the proven ones and push.
 
 Report:
@@ -39,5 +41,6 @@ Result: ready for review | stopped
 Checks: <each check: pass/fail>
 Verify: <command>
 Landed: code <...> / checks <...> / prose <...>
+Decisions: <each decision made by experiment: question, pick, evidence; or "none">
 Notes: <bugs found, lessons, anything the main session should record>
 ```

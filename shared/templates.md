@@ -35,6 +35,9 @@ Branches and PRs, and exactly where each stopped.
 ## Tried and failed
 - <approach>: <what happened> (<id>)
 
+## Decided while you were away
+- <decision> (<PR link>). Only after a `--figure-it-out` run; clear once reviewed.
+
 ## Next
 The single most useful next step.
 ```
@@ -121,6 +124,9 @@ Add the stack's test, lint and build commands to `allow`, install commands to `a
 
 ## Where fixes landed
 Code: <types/invariants added>  Checks: <tests/lint rules added>  Prose: <lines added, and why code couldn't hold them>
+
+## Decisions made without you
+<Only with --figure-it-out. For each: the question, the options, what each throwaway prototype showed, the pick, and how to reverse it. Otherwise "none".>
 
 ## Risky?
 <no / yes: why>

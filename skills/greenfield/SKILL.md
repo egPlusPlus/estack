@@ -63,7 +63,7 @@ Commit `chore: estack setup`. If the user said yes to a repo: `gh repo create <n
 ## 5. Feature list (only with planning inputs)
 
 1. Write `features.json` from the planning inputs, following the schema in `shared/conventions.md`:
-   - One entry per observable behavior, each small enough for one reviewable PR. Split anything bigger.
+   - One entry per observable behavior, each provable by one verify command. Split anything that needs two. Don't split for size.
    - Order so each part is reachable early: the thinnest path through every part first, then features in the order the architecture depends on them, with `depends_on` set.
    - Behaviors the prototype already demonstrates get a `reference` field with the prototype path that shows them. They're still `not_started`: the prototype is reference code, not merged work.
    - Mark `risky` from the architecture and the user's answers.
