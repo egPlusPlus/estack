@@ -1,8 +1,16 @@
 {
   "name": "estack",
-  "owner": { "name": "Eddie" },
-  "metadata": { "description": "eStack: plan, build and run software projects with Claude." },
+  "owner": {
+    "name": "Eddie"
+  },
+  "metadata": {
+    "description": "eStack: prototype, harden and grind through software projects with Claude."
+  },
   "plugins": [
-    { "name": "estack", "source": "./", "description": "Plan, build and run software projects with Claude, one verified step at a time." }
+    {
+      "name": "estack",
+      "source": "./",
+      "description": "Prototype fast, harden properly, and let agents grind through the rest, with every change checked by something other than its author."
+    }
   ]
 }

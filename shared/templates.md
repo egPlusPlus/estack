@@ -1,225 +1,127 @@
-# File templates
+# Templates
 
-## docs/PLAN.md
+Adapt each to the stack. Keep them short.
+
+## AGENTS.md
 
 ```markdown
-# <Project name>
+# <Project>
 
-## Problem
-Who has it, what they do about it today, and what that costs them.
+<One line: what it is and who it's for.>
 
-## Users
-Who uses this, and in what situation.
+## Commands
+- Start: `scripts/start`   Restart: `scripts/restart [service]`
+- All checks: `scripts/check`   Trace check: `scripts/check-trace`
 
-## What we're building
-One paragraph.
-
-## Success criteria
-How we'll know it worked. Observable, ideally measurable.
-
-## Non-goals
-What we're deliberately not building (for now).
-
-## Riskiest assumption
-What has to be true for this to work, and how the first features test it.
-
-## Open questions
-Anything not yet decided, with who decides.
+## Rules code can't enforce
+- <Only lines that a type, lint rule or test can't hold. Each says why.>
 ```
 
-## docs/ARCHITECTURE.md
+`CLAUDE.md` contains only `@AGENTS.md`.
 
-````markdown
-# Architecture
-
-## Level 1: System context
-```mermaid
-flowchart LR
-  user([User]) --> app[<Project>]
-  app --> ext[(External service)]
-```
-
-## Level 2: Containers
-```mermaid
-flowchart LR
-  mac[Mac app<br/>SwiftUI] -->|HTTPS, OpenAPI| api[API<br/>FastAPI]
-  api --> db[(Postgres)]
-  mac -. OTLP .-> otel[OTel Collector]
-  api -. OTLP .-> otel
-  otel --> grafana[Grafana stack]
-```
-
-## Level 3: Components
-One section per container, added as the code takes shape.
-
-## Parts
-| Part id | What it is | Runs in | Decision records |
-|---|---|---|---|
-| mac-app | Native client | macOS (Xcode) | 0003, 0004 |
-| api | Backend API | Docker | 0005 |
-| db | Postgres | Docker | 0006 |
-
-## Decisions
-Links to every record in docs/decisions/.
-````
-
-The part ids in the table are the values used in `features.json` and `bugs.json` `parts` fields.
+When a lesson comes up, add a line here only after deciding a type, lint rule or test can't hold it (see "Where a fix goes" in `shared/conventions.md`). Delete lines that code or checks now enforce.
 
 ## PROGRESS.md
 
 ```markdown
 # Progress
 
-## Current state
-What works now, in a few lines.
+## Now
+What works, in a few lines.
 
-## Working on
-Anything unfinished, and exactly where it stopped.
+## In flight
+Branches and PRs, and exactly where each stopped.
 
 ## Tried and failed
-- <approach>: <what happened> (<feature or bug id>)
-
-## Learned
-- Facts about the codebase worth knowing next time.
+- <approach>: <what happened> (<id>)
 
 ## Next
 The single most useful next step.
-
-## Never
-- Never edit feature behaviors or verify commands without asking the user.
-- Never run migrations or deletes against anything except the local dev database.
 ```
 
-Keep it under about 60 lines. Overwrite stale content instead of appending.
+## scripts/start
 
-## CLAUDE.md section
-
-```markdown
-## How we work on this project
-
-This project uses the eStack plugin (`estack`). Commands: /estack:plan, /estack:start, /estack:frontend-design, /estack:architecture, /estack:build-feature, /estack:fix, /estack:test, /estack:progress, /estack:benchmark, /estack:profile, /estack:observe, /estack:catch-up, /estack:summarize.
-
-- features.json and bugs.json are the source of truth for work. Only the main session updates their status, on main, after a merge.
-- Start of every session: read PROGRESS.md, check open PRs and recent merges, run ./init.sh. If the smoke test fails, fixing it comes first.
-- One feature or bug per branch and PR. Write the failing test first.
-- Done means: <test command>, <lint command>, <type check command> and the trace check all pass, CI is green, and the reviewer found no proven problems.
-- Never weaken or delete a test to make it pass. If a test looks wrong, stop and ask.
-- After any correction from the user, record the lesson: a test or lint rule if possible, otherwise a line here or in PROGRESS.md "Never".
-- PRs marked risky in features.json, or touching auth, payments, migrations or data deletion, wait for the user's approval to merge.
-- max parallel features: 1
-```
-
-## init.sh
-
-Adapt to the stack. It must be safe to rerun, never touch production, and exit non-zero on failure.
+Brings everything up from a fresh checkout. Safe to rerun. Never touches production. Exits non-zero on failure.
 
 ```bash
 #!/usr/bin/env bash
-# Fresh checkout -> running, checked app. Safe to rerun. Never touches production.
 set -euo pipefail
-cd "$(dirname "$0")"
-
-./scripts/check-prereqs.sh             # docker, gh, (xcodebuild) present
-
-[ -f .env ] || cp .env.example .env    # local config, never overwrite
-
-docker compose up -d --wait            # backend, db, collector, grafana stack
-# backend only:  docker compose run --rm api <migrate command>   # LOCAL dev db only
-
-# web front end: runs as a compose service above
-# mac front end: xcodebuild -project apps/mac/<App>.xcodeproj -scheme <App> -configuration Debug build
-
-./scripts/smoke.sh                     # exercises the walking skeleton
-./scripts/check-trace.sh               # trace from that action reached Tempo
-echo "init.sh: running, smoke test passed, trace found"
+cd "$(dirname "$0")/.."
+[ -f .env ] || cp .env.example .env                             # never overwrite
+docker compose -f compose.observability.yaml up -d --wait       # optional for local-only apps
+# servers:     docker compose up -d --wait
+# local apps:  (cd apps/<app> && npm run dev) &   or the platform's run command
+# then wait for the health check and print the app and Grafana URLs
 ```
 
-## scripts/check-prereqs.sh
+## scripts/restart
 
-Checks each required tool and prints an install hint for anything missing:
-- `docker` and `docker compose` (Docker Desktop, or Colima/OrbStack on Mac)
-- `gh` and `gh auth status`
-- `git`
-- For Mac apps: `xcodebuild` and an Xcode version that supports the minimum macOS target
-- Language toolchains for the chosen stack
+`scripts/restart` restarts the app's parts; `scripts/restart <service>` restarts one. It never restarts the observability container unless asked (`--all`), so history and dashboards stay up. Waits for health checks before exiting.
 
-## .claude/settings.json permissions
+## scripts/check
 
-Adapt patterns to the stack.
+Runs every static check in order and stops at the first failure: format check, lint, type check, tests. CI runs this same script, so local and CI can't disagree.
+
+## compose.observability.yaml
+
+```yaml
+services:
+  otel-lgtm:
+    image: grafana/otel-lgtm:<pinned version>
+    ports: ["3000:3000", "4317:4317", "4318:4318"]
+    volumes: ["otel-lgtm-data:/data", "./ops/grafana/dashboards:/otel-lgtm/dashboards:ro"]
+volumes:
+  otel-lgtm-data:
+```
+
+Check the image's docs for its data and provisioning paths before writing this.
+
+## Strict defaults (greenfield)
+
+The easy thing should be the right thing from the first commit:
+- **Types**: the strictest practical setting (TypeScript `strict` plus `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`; mypy or pyright `strict`; Swift warnings as errors).
+- **Lint**: the language's recommended preset plus its security rules; ban `any`/untyped escapes and disabled-rule comments without a reason.
+- **Boundaries**: validate all outside input (HTTP, IPC, files, model output) at the edge with a schema library (zod, pydantic) into typed values.
+- **CI**: `.github/workflows/ci.yml` runs `scripts/check`, the e2e smoke test, `scripts/check-trace`, and a secret scan (gitleaks). Branch protection requires it on `main`.
+
+## .claude/settings.json
 
 ```json
 {
   "permissions": {
     "allow": [
-      "Bash(./init.sh)",
-      "Bash(./scripts/*)",
-      "Bash(docker compose up:*)",
-      "Bash(docker compose ps:*)",
-      "Bash(docker compose logs:*)",
-      "Bash(git add:*)", "Bash(git commit:*)", "Bash(git diff:*)",
-      "Bash(git log:*)", "Bash(git status:*)", "Bash(git switch:*)",
-      "Bash(git worktree:*)", "Bash(git fetch:*)", "Bash(git rebase:*)",
-      "Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(gh pr checks:*)",
-      "Bash(gh pr list:*)", "Bash(gh run view:*)"
+      "Bash(scripts/*)",
+      "Bash(docker compose ps:*)", "Bash(docker compose logs:*)", "Bash(docker stats:*)",
+      "Bash(git add:*)", "Bash(git commit:*)", "Bash(git diff:*)", "Bash(git log:*)",
+      "Bash(git status:*)", "Bash(git switch:*)", "Bash(git worktree:*)", "Bash(git fetch:*)",
+      "Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(gh pr checks:*)", "Bash(gh pr list:*)",
+      "Bash(gh pr update-branch:*)", "Bash(git push:*)", "Bash(gh pr merge:*)"
     ],
-    "ask": [
-      "Bash(git push:*)",
-      "Bash(gh pr merge:*)",
-      "Bash(gh repo create:*)",
-      "Bash(docker compose down:*)",
-      "Edit(.github/**)",
-      "Edit(.claude/**)"
-    ],
-    "deny": [
-      "Bash(git push --force:*)",
-      "Bash(git push -f:*)",
-      "Bash(rm -rf /*)",
-      "Read(.env)",
-      "Read(.env.*)"
-    ]
+    "ask": [ "Bash(gh repo create:*)", "Edit(.github/**)", "Edit(.claude/**)"],
+    "deny": ["Bash(git push --force:*)", "Bash(git push -f:*)", "Read(.env)", "Read(.env.*)"]
   }
 }
 ```
 
-Add the stack's test, lint, type-check, build and package-install commands to `allow` (install commands to `ask`), and add `deny` rules for every risky action the user named (production database URLs, deploy commands, scripts that send email or charge money).
+`git push` and `gh pr merge` are allowed because the approval tiers let non-risky merges and status pushes proceed; the skills ask before risky merges. Move them to `ask` if you want to approve each one.
 
-`gh pr merge` stays in `ask` at the permission level. The skills merge non-risky PRs after CI and review pass; the user can move it to `allow` once they trust the flow.
-
-## .github/workflows/ci.yml outline
-
-Jobs, each required by branch protection on `main`:
-- `lint`: linter and formatter check for each part
-- `types`: type checker for each part
-- `test`: unit and integration tests (integration uses Testcontainers or Compose services)
-- `e2e`: brings up Compose, runs the smoke test, Playwright and/or XCUITest, and the trace check
-- `contract`: only if there's an API: spec validation, client freshness, breaking-change check
-- `secrets`: secret scan (e.g. gitleaks)
-- Mac parts run on a `macos-*` runner; everything else on `ubuntu-latest`
+Add the stack's test, lint and build commands to `allow`, install commands to `ask`, and a `deny` rule for every risky action the user named.
 
 ## .github/pull_request_template.md
 
 ```markdown
 ## What
-<feature or bug id>: <one line>
+<id>: <one line>
 
 ## Evidence
-- [ ] Failing test written first: <test name>
-- [ ] Verify command passes
-- [ ] Full suite, lint, types pass
+- [ ] Tests fail without the change, pass with it: <test names>
+- [ ] `scripts/check` and the verify command pass
 - [ ] Trace check passes
-- [ ] Reviewer: no proven problems
+- [ ] Reviewer (not the author): no proven problems
+
+## Where fixes landed
+Code: <types/invariants added>  Checks: <tests/lint rules added>  Prose: <lines added, and why code couldn't hold them>
 
 ## Risky?
 <no / yes: why>
-```
-
-## renovate.json
-
-```json
-{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
-  "labels": ["dependencies"],
-  "prConcurrentLimit": 5
-}
 ```

@@ -1,87 +1,63 @@
 # eStack
 
-Plan, build and run software projects with Claude, one verified step at a time.
+Prototype fast, harden properly, and let agents grind through the rest, with every change checked by something other than the agent that made it.
 
-eStack turns an idea into an agreed plan and an open-source architecture. It then sets up a repo with Docker, OpenTelemetry and Grafana from the first commit, and builds each feature test-first in its own reviewed pull request. It tracks progress, bugs, performance and live behavior as you go.
+## How it works
+
+1. **Set up**: `/estack:greenfield` for a new project, `/estack:brownfield` for an existing one.
+2. **Shape the work**: `/estack:refine` turns a task into a deeper one and adds it to `features.json`.
+3. **See it work**: `/estack:prototype` builds it fast on a `proto/<id>` branch, with no tests.
+4. **Make it solid**: `/estack:harden` adds types, invariants, tests and checks, and opens a reviewed PR.
+5. **Scale out**: `/estack:grind` runs builder agents on the work list, with a separate reviewer agent for each PR.
+6. **Run and watch**: `/estack:start`, `/estack:restart`, `/estack:observe`, `/estack:log`, `/estack:right-size`.
 
 ## Commands
 
-### Plan and set up
-
 | Command | What it does |
 |---|---|
-| `/estack:plan` | Sharpens the idea (problem first), lists features, and designs the architecture: front end, backend, and how they connect. Three stages, each approved by you. Writes docs only. |
-| `/estack:start` | Creates a private GitHub repo and sets up exactly what the plan says: skeleton, Docker Compose, telemetry, tests, CI, `init.sh`, rules, permissions. Ends with the walking-skeleton PR. |
-| `/estack:catch-up` | Catches up from an existing repo, the current chat, saved session summaries, or a mix. Reconstructs the plan, architecture, decisions, features, bugs and progress. You confirm it, and it lists gaps as features to build. |
-| `/estack:summarize` | Reads the current chat and writes up key takeaways, decisions with reasons, rejected options, open questions and next steps. Saves to `docs/sessions/` in a repo. |
-| `/estack:frontend-design` | Creates, updates or shows the design library. Builds several style prototypes in parallel, and needs your sign-off before any UI is built. |
+| `/estack:greenfield` | Sets up a new project with the bare necessities: `features.json`, `bugs.json`, `AGENTS.md`, the observability container, start, restart and check scripts, strict types, lint and CI. |
+| `/estack:brownfield` | Adopts an existing project: records its features and bugs, adds what eStack needs without disturbing how it runs, and lists gaps as features. |
+| `/estack:refine` | Makes a task deeper, not bigger: what a top professional would add, the rawest sources, the tools, and checks with pass bars. Adds the result to `features.json` after you approve. |
+| `/estack:prototype [id or description]` | Makes a feature work as fast as possible on `proto/<id>`. No tests. Shortcuts are marked `PROTO:` for harden to remove. |
+| `/estack:harden [branch, feature id or bug id]` | Finds which tests exist, then strengthens the change in order: code, then static checks, then minimal prose. Ends with a PR reviewed by a different agent. |
+| `/estack:grind [ids] [--parallel N]` | Builder agents work through features and bugs in order. A separate reviewer agent checks each PR, CI decides, and only the main session merges. |
+| `/estack:start` | Runs `scripts/start` and confirms the app is healthy. |
+| `/estack:restart [service]` | Runs `scripts/restart` and confirms the app is healthy. Leaves the observability container running. |
+| `/estack:observe` | Opens the live metrics in Grafana and summarizes rates, errors and latency. |
+| `/estack:log` | Opens the logs in Grafana and groups recent errors with their traces. |
+| `/estack:right-size` | Measures each container's CPU and memory under load and sets limits in the compose files. |
 
-### Build
+## Where a fix goes
 
-| Command | What it does |
-|---|---|
-| `/estack:build-feature [id] [--parallel N]` | Builds one feature per branch and PR, tests first. Splits features that are too big (with your OK), gets an independent review, and merges when CI passes. Risky PRs wait for you. |
-| `/estack:fix [bug-id]` | Records a bug, reproduces it with a failing test, fixes the root cause in its own PR, and keeps the test as a regression guard. |
-| `/estack:test` | Audits the test suite: flaky, slow, missing and ineffective tests (mutation testing). Fixes go through PRs. |
+Every problem is fixed at the highest layer that can hold it:
 
-### See
+1. **Code**: better architecture, stronger types and invariants, clear boundaries. Agents copy what exists and take the shortest path, so make the easy thing the right thing, and problems disappear for good.
+2. **Static checks**: lint rules, tests, CI, and formal verification where it pays off. Cheap and token-efficient ways to catch problems early.
+3. **Prose**: comments, `AGENTS.md`, rules. Only for what can't be enforced, and kept minimal.
 
-| Command | What it does |
-|---|---|
-| `/estack:progress` | Shows the architecture diagram colored by status, plus the ordered queue, bugs, running work, and what's waiting on you. Checked against GitHub. |
-| `/estack:architecture` | Shows the system at any zoom level (context, containers, inside a part, one flow), with the decision behind each part. |
-| `/estack:observe` | A snapshot of metrics, traces and logs from Grafana, and answers to "is anything failing?" or "why is X slow?" |
-| `/estack:benchmark` | Sets a performance baseline and checks for regressions, using repeated runs and thresholds. |
-| `/estack:profile` | Finds the slowest functions and heaviest allocations, and ties them to traces. |
+## Agents never check their own work
 
-## Subagents
-
-- **feature-builder** builds one feature in its own git worktree. Used for parallel builds.
-- **reviewer** checks a PR it didn't write, and reports only problems it proved by running something.
-- **prototyper** builds one throwaway experiment or style direction. Several run in parallel.
+- **builder** builds, hardens or fixes one item in its own worktree and opens a PR. It never merges.
+- **reviewer** checks a PR it didn't write and reports only problems it proved by running something.
+- CI is required by branch protection, so it holds even if an agent ignores a rule.
 
 ## What it creates in your repo
 
 | File | Purpose |
 |---|---|
-| `docs/PLAN.md` | Problem, users, success criteria, non-goals, riskiest assumption |
-| `docs/ARCHITECTURE.md` | Mermaid diagrams and the parts table |
-| `docs/decisions/` | One record per decision, with your reasons |
-| `docs/diagrams/` | Diagrams drawn with diagram-design |
-| `docs/design/` | The approved style and screenshots |
-| `features.json` | Planned work: behavior, parts, test, status, PR |
-| `bugs.json` | Broken work: expected vs saw, severity, regression test |
-| `docs/sessions/` | Chat summaries from `/estack:summarize` |
-| `bench/baseline.json` | Performance baselines |
+| `features.json` | The work list: behavior, status (`not_started` → `prototyped` → `in_review` → `merged`), branch, verify command, PR |
+| `bugs.json` | Expected vs saw, severity, regression test |
+| `AGENTS.md` | The few rules code can't enforce (`CLAUDE.md` points to it) |
 | `PROGRESS.md` | Handoff note for the next session |
-| `CLAUDE.md` | Working rules |
+| `scripts/start`, `restart`, `check`, `check-trace` | Running and checking the app, as code |
+| `compose.observability.yaml` | Grafana, Tempo, Loki, Prometheus and the OpenTelemetry Collector in one container |
 
 ## Defaults
 
-- Servers and dev infrastructure run in Docker. Web front ends run in Docker; Mac apps run natively from Xcode.
-- OpenTelemetry from the first commit, sent to a local Grafana stack (Tempo, Loki, Prometheus/Mimir, Pyroscope).
-- Open-source, self-hostable tools are preferred over vendor services. Platform frameworks such as SwiftData are allowed when you choose them knowingly.
-- Claude merges PRs once CI and review pass. PRs touching auth, payments, migrations or data deletion wait for you.
-- One feature at a time unless you pass `--parallel N` or set `max parallel features` in CLAUDE.md.
+- OpenTelemetry from the first commit. Telemetry goes to its own container, separate from the app.
+- Servers run in Docker. Local-only apps (no server you run) need no Docker: telemetry goes to a local span store, and Grafana is an optional viewer.
+- PRs touching auth, payments, migrations, data deletion or secrets wait for you to merge.
 
 ## Requirements
 
-The [diagram-design](https://github.com/cathrynlavery/diagram-design) plugin, for every diagram eStack draws (it falls back to Mermaid without it). Also `git`, Docker (Docker Desktop, Colima or OrbStack), the GitHub CLI (`gh`) logged in, the chosen language toolchains, and Xcode for Mac apps. `/estack:start` checks these and tells you what's missing.
-
-## Typical flow
-
-New project:
-
-1. `/estack:plan` → `/estack:start` → `/estack:frontend-design` (if there's a UI)
-2. `/estack:build-feature`, repeated; `/estack:fix` when something breaks
-3. `/estack:progress` anytime
-
-Existing repo:
-
-1. `/estack:catch-up` → `/estack:progress`
-2. `/estack:build-feature`
-
-Planned in a chat:
-
-1. `/estack:summarize` to save the decisions
-2. `/estack:catch-up` from this chat (or the summary) → `/estack:start`
+`git`, the GitHub CLI (`gh`) logged in, and Docker (Docker Desktop, Colima or OrbStack) unless the app is local-only.

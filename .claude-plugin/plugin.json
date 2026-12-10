@@ -1,10 +1,19 @@
 {
   "name": "estack",
-  "version": "0.5.0",
-  "description": "eStack: plan, build and run software projects with Claude. Sharpen an idea into features and an open-source architecture, set up a repo with Docker, OpenTelemetry and Grafana, build each feature test-first in its own reviewed PR, and track progress, bugs, performance and live behavior.",
+  "version": "1.0.0",
+  "description": "eStack: prototype fast, harden properly, and let agents grind through the work list. Sets up projects with features.json, bugs.json and an OpenTelemetry container; every change is reviewed by an agent that didn't write it, and fixes land in code and checks before prose.",
   "author": {
     "name": "Eddie"
   },
   "license": "MIT",
-  "keywords": ["planning", "architecture", "tdd", "pull-requests", "opentelemetry", "grafana", "docker", "swiftui", "subagents"]
+  "keywords": [
+    "prototyping",
+    "hardening",
+    "tdd",
+    "subagents",
+    "code-review",
+    "opentelemetry",
+    "grafana",
+    "docker"
+  ]
 }
