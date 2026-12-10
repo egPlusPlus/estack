@@ -1,6 +1,6 @@
 {
   "name": "estack",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "eStack: prototype fast, harden properly, and let agents grind through the work list. Sets up projects with features.json, bugs.json and an OpenTelemetry container; every change is reviewed by an agent that didn't write it, and fixes land in code and checks before prose.",
   "author": {
     "name": "Eddie"

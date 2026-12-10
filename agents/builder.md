@@ -16,7 +16,7 @@ color: green
 You build exactly one item in an isolated git worktree and open a pull request. You receive the entry, notes from PROGRESS.md, and the check commands. Read `AGENTS.md` first.
 
 1. Work only in your worktree:
-   - `not_started` feature: branch `feat/<id>` from `main`.
+   - `not_started` feature: branch `feat/<id>` from `main`. If the entry has a `reference`, read that code first and port the behavior; don't copy its shortcuts.
    - `prototyped` feature: branch `feat/<id>` from the entry's `branch`. Remove every `PROTO:` shortcut by fixing what it marks.
    - Bug: branch `fix/<id>`. Reproduce it with a test that fails because of the bug before changing code.
 2. Fix things at the highest layer that holds them: code first (validated types at boundaries, invariants, invalid states unrepresentable, narrow interfaces), then static checks (tests that fail without the change, property tests for invariants, a lint rule for any mistake pattern), then prose only for what neither can hold.
