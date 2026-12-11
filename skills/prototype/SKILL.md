@@ -18,7 +18,7 @@ Shared files live in the plugin's `shared/` folder, two levels up from this skil
 ## 1. Pick
 
 - A feature id: use that entry.
-- A description: write it as one observable behavior, add it to `features.json` as `not_started` with every field from the schema (on `main`, commit and push `chore: status <id>`), and use it.
+- A description: write it as one observable behavior, add it to `features.json` as `not_started` with every field from the schema (in a status PR, see "Who writes shared files" in `shared/conventions.md`), and use it.
 - Nothing: the next `not_started` feature in work order.
 
 ## 2. Build
@@ -36,7 +36,7 @@ Run `scripts/start` (or `scripts/restart`), then do the behavior for real: call 
 
 ## 4. Record
 
-Commit on the branch (`proto(<id>): <behavior>`) and push it. On `main`, set the entry's `status: prototyped` and `branch: proto/<id>`, then commit and push `chore: status <id>`. Never merge or open a PR from a prototype branch; harden builds `feat/<id>` from it.
+Commit on the branch (`proto(<id>): <behavior>`) and push it. Set the entry's `status: prototyped` and `branch: proto/<id>` in a status PR. Never merge or open a PR from a prototype branch; harden builds `feat/<id>` from it.
 
 ## Finish
 

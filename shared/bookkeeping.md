@@ -1,6 +1,6 @@
 # Bookkeeping
 
-What the main session records during a grind run. Only the main session edits these files, on `main` (see "Who writes shared files" in `shared/conventions.md`).
+What the main session records during a grind run. Only the main session edits these files, through status PRs (see "Who writes shared files" in `shared/conventions.md`).
 
 ## Hotspots
 
@@ -18,4 +18,4 @@ When reviewers report the same kind of problem on two PRs (an API call with no s
 
 ## Timeline
 
-Append one JSON line per event to `.estack/timeline.jsonl` on `main`, committed with the status commits: `{"t": "<ISO time>", "id": "<id>", "event": "...", ...}`. Events: `builder_started` (with `kind`: session or subagent), `first_green` (from the builder's report), `pr_opened`, `review_started`, `review_done` (with `verdict` and the head commit), `ci_done` (with `result`), `conflict` (with `files`), `merged`, `blocked`. The report turns these into time per stage.
+Append one JSON line per event to `.estack/timeline.jsonl`, committed with the status commits on the run's status branch: `{"t": "<ISO time>", "id": "<id>", "event": "...", ...}`. Events: `builder_started` (with `kind`: session or subagent), `first_green` (from the builder's report), `pr_opened`, `review_started`, `review_done` (with `verdict` and the head commit), `ci_done` (with `result`), `conflict` (with `files`), `merged`, `blocked`. The report turns these into time per stage.
