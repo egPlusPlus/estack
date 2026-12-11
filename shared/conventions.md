@@ -40,6 +40,7 @@ An array of entries:
   "behavior": "Releasing the talk key plays the first audio of the reply within 2 s",
   "depends_on": ["voice-01"],
   "risky": false,
+  "kind": "feature",
   "status": "not_started",
   "branch": null,
   "verify": null,
@@ -52,8 +53,9 @@ An array of entries:
 - `risky`: true if it touches auth, payments, migrations, data deletion, secrets, or anything the user named as risky. Risky PRs wait for the user's approval to merge.
 - `status`: `not_started` → `prototyped` (works on its `branch`, no tests) → `in_review` (hardened PR open) → `merged`. Also `blocked`, with `blocked_reason`, set by the main session when a stop rule fires or the item needs something only the user can give.
 - `branch`: the branch holding the work, once there is one (`proto/<id>`, `feat/<id>`, or an existing branch adopted by brownfield). Always read it from here; never assume the name.
+- `kind` (optional): `feature` (the default when absent) or `refactor`. A refactor changes how code is built, not what it does. Its `behavior` is a structural end state a command can measure plus "the existing tests pass unchanged" (for example "0 imports of `legacyStore` outside `src/store/`, enforced by a lint rule, and the existing tests pass unchanged"), and its `verify` command fails before the refactor and passes after. Builders follow `skills/refactoring` for these entries, on the same `feat/<id>` branches, with commits named `refactor(<id>): ...`.
 - `reference` (optional): a path to existing code that shows the behavior, such as a prototype folder. Builders port the behavior from it; they never copy its shortcuts.
-- `verify`: the exact command, runnable from the repo root, whose tests prove the behavior. Set by harden. A `merged` entry with `verify: null` is untested existing behavior (usually from brownfield).
+- `verify`: the exact command, runnable from the repo root, whose tests prove the behavior. Set by harden, except for `refactor` entries: their measuring command exists before any code, so refine or plan sets it when writing the entry. A `merged` entry with `verify: null` is untested existing behavior (usually from brownfield).
 
 **One PR per entry.** Each PR builds exactly one entry, so one behavior. It can be as large as that behavior needs, including scaffolding that would otherwise be several PRs, as long as each part has tests and all of them pass. Size alone is never a reason to split: about 400 changed lines (not counting tests) is a guideline for reviewability, not a limit. Split only when an entry needs a second verify command.
 

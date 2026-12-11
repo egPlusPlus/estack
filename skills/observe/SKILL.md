@@ -7,7 +7,7 @@ description: >
   are there", "why did that request fail", or "logs for that request". Opens the live metrics
   or logs view and gives a short snapshot. Read-only.
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # eStack observe
@@ -25,6 +25,8 @@ If the observability container isn't running, offer `/estack:start`. For local-o
 Grafana at `http://localhost:3000`: the matching dashboard, or Explore with the data source and query in the URL (Prometheus or Tempo for metrics, Loki for logs, filtered by the service, trace id or text given). Use the browser tool if one is available, otherwise `open <url>`.
 
 ## 3. Snapshot
+
+Follow "Explain the number" in `shared/principles.md`: give counts and spread, not just averages, and say what else a number could be measuring before calling something slow or broken.
 
 For the last 15 minutes unless the user gives a window.
 

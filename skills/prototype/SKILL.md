@@ -6,7 +6,7 @@ description: >
   dirty version". Builds the feature fast on a proto/<id> branch with no tests, to see it
   working before hardening.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # eStack prototype
@@ -27,6 +27,8 @@ Shared files live in the plugin's `shared/` folder, two levels up from this skil
 2. Make the behavior work end to end, by the shortest honest path. No tests, no refactors outside the feature, no polish.
 3. Still follow the existing types and boundaries; don't add `any`, disabled lint rules or hard-coded secrets to go faster. Note each shortcut you take as a `// PROTO:` comment so harden can find them.
 4. Add a span for the feature's main action, so it shows up in `/estack:observe`.
+
+For a `kind: refactor` entry, the prototype is the tool, not the whole change: write the codemod or script (see `skills/refactoring`, one level up from this skill's directory), run it on one module, and show the diff and that module's tests passing. Skip the span; a refactor adds no new action.
 
 ## 3. Show it working
 

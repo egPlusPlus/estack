@@ -8,20 +8,21 @@ description: >
   (tests, lint rules, verification), then minimal prose. Ends with an independently
   reviewed PR.
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # eStack harden
 
 Make one feature or bug fix solid enough to merge. Fix problems at the highest layer that can hold them (see "Where a fix goes" in `shared/conventions.md`).
 
-Shared files live in the plugin's `shared/` folder, two levels up from this skill's directory. Read `shared/conventions.md` and `shared/templates.md`.
+Shared files live in the plugin's `shared/` folder, two levels up from this skill's directory. Read `shared/conventions.md`, `shared/principles.md` and `shared/templates.md`.
 
 ## 1. Scope
 
 - A branch: the change is its diff against `main`. Find its entry by `branch` in `features.json` or `bugs.json`, or by the id in a `proto/<id>`, `feat/<id>` or `fix/<id>` name.
 - A feature id: its `branch` if it has one; otherwise the code that implements its behavior on `main` (for untested `merged` features).
 - A bug id: reproduce it first by following `repro`, then write a test that fails because of the bug before changing any code.
+- A `"kind": "refactor"` entry: also follow `skills/refactoring` (one level up from this skill's directory). The inventory states the end state and confirms `verify` fails on `main`.
 - No argument: the current branch if it isn't `main`; otherwise the first `prototyped` item in work order. If there's none, ask.
 
 Work on `feat/<id>` (or `fix/<id>` for bugs), created from the entry's `branch` if it has one, otherwise from `main`. Never open a PR from a `proto/` branch.
@@ -29,7 +30,7 @@ Work on `feat/<id>` (or `fix/<id>` for bugs), created from the entry's `branch` 
 ## 2. Inventory
 
 1. State the behavior, its invariants (what must always be true), and how it can fail: bad input, dependency errors, timeouts, concurrency, empty and huge data.
-2. Find the tests that cover it now. Run them. For each, check that it would fail if the behavior broke: break the code in a scratch change and confirm a test fails, then undo it.
+2. Find the tests that cover it now. Run them. Hold each to the two edits in "Tests prove behavior" (`shared/principles.md`): break the behavior in a scratch change and confirm a test fails; change only the internals and confirm none does. Undo both.
 3. List the `PROTO:` shortcuts, and any `any`, unchecked casts, unvalidated input, swallowed errors or duplicated logic in the diff.
 
 Show the user the inventory in a few lines before changing anything.

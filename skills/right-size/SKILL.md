@@ -6,12 +6,12 @@ description: >
   too much memory". Measures each container's real CPU and memory use under load and sets
   limits in the compose files.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # eStack right-size
 
-Set each container's CPU and memory limits from measured use, not guesses. Shared files live in the plugin's `shared/` folder, two levels up from this skill's directory. Read `shared/observability.md`. Not for local-only apps (nothing runs in containers except the optional viewer).
+Set each container's CPU and memory limits from measured use, not guesses. Shared files live in the plugin's `shared/` folder, two levels up from this skill's directory. Read `shared/observability.md` and `shared/principles.md`. Not for local-only apps (nothing runs in containers except the optional viewer).
 
 ## 1. Measure
 
@@ -27,7 +27,7 @@ For each container, a table of measured p95 and peak, current limits, and propos
 - Flag anything that looks like a leak (memory climbing without coming back down), and containers sitting far below their limits.
 - Language runtimes need their own settings to match (JVM `-Xmx`, Node `--max-old-space-size`, Go `GOMEMLIMIT`).
 
-Say how confident the numbers are: a short or light workload makes them a floor, not a ceiling.
+Say how confident the numbers are, following "Explain the number" in `shared/principles.md`: the number of samples, the spread, and what limited each container. A short or light workload makes them a floor, not a ceiling.
 
 ## 3. Apply
 

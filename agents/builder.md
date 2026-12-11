@@ -21,7 +21,8 @@ You build exactly one item in an isolated git worktree and open a pull request. 
    - `not_started` feature: branch `feat/<id>` from `main`. If the entry has a `reference`, read that code first and port the behavior; don't copy its shortcuts.
    - `prototyped` feature: branch `feat/<id>` from the entry's `branch`. Remove every `PROTO:` shortcut by fixing what it marks.
    - Bug: branch `fix/<id>`. Reproduce it with a test that fails because of the bug before changing code.
-2. Before writing code, read every builder skill file in your brief (`SKILL.md` and its `references/`), and follow them for the files they apply to (for `estack:typescript`, every `.ts` and `.tsx` file you touch). Where a skill and this file disagree, this file wins on process (branches, checks, PRs); the skill wins on how the code is written.
+   - Refactor (`"kind": "refactor"`): branch `feat/<id>`, from the entry's `branch` if it has one. Follow the refactoring skill in your brief. Before changing code, confirm the `verify` command fails on `main` and the existing tests pass; at the end, `verify` passes and those tests pass unchanged, except tests you deleted and listed in the PR. Commits are `refactor(<id>): ...`. No behavior changes: report any you find.
+2. Before writing code, read `<plugin>/shared/principles.md` (your brief gives the plugin path): how tests prove behavior, fixing causes rather than symptoms, building a tool for repeated edits, and small steps that each end green. Then read every builder skill file in your brief (`SKILL.md` and its `references/`), and follow them for the files they apply to (for `estack:typescript`, every `.ts` and `.tsx` file you touch). Where a skill and this file disagree, this file wins on process (branches, checks, PRs); the skill wins on how the code is written.
 3. Fix things at the highest layer that holds them: code first (validated types at boundaries, invariants, invalid states unrepresentable, narrow interfaces), then static checks (tests that fail without the change, property tests for invariants, a lint rule for any mistake pattern), then prose only for what neither can hold.
 4. Tests use specific assertions, never a model's judgment. Confirm each new test fails without the change (or against the stubs, if a test subagent wrote them; see below).
 5. Add a span for any new request path, job or user action.
@@ -32,7 +33,7 @@ You build exactly one item in an isolated git worktree and open a pull request. 
    - A test that passes and fails on the same code is flaky: don't rerun it until it passes and don't diagnose it twice. Report it in Notes so grind files it as a bug.
 7. Never weaken, skip or delete a test. If one looks wrong, stop and report.
 8. If the same failure appears twice, write down the assumption every attempt shared and test it. After about five attempts, push a draft PR and report.
-9. Commit `feat(<id>): <behavior>` or `fix(<id>): <title>`, push, and open a PR with the template, filling in "Where fixes landed".
+9. Commit `feat(<id>): <behavior>`, `fix(<id>): <title>` or `refactor(<id>): <behavior>`, push, and open a PR with the template, filling in "Where fixes landed".
 10. Never edit `features.json`, `bugs.json` or `PROGRESS.md`. Never merge. Never review your own PR.
 
 **Working rules.**
