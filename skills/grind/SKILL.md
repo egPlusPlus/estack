@@ -7,7 +7,7 @@ description: >
   and bugs.json (builder subagents where sessions aren't available), has a separate reviewer
   agent check each one, and merges when CI passes.
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # eStack grind
@@ -56,7 +56,7 @@ A feature is too big only if it needs more than one verify command: that's more 
 **Starting a builder session**, one per item, at most N running at once, each in its own worktree (`use_worktree: true`), started as the user's request. Title it `build <id>`. The brief contains:
 - "Act as the eStack builder: read and follow `<plugin>/agents/builder.md`", with the plugin's absolute path (two levels up from this skill's directory).
 - The entry, the relevant `PROGRESS.md` lines, the check commands, and whether `--figure-it-out` is on.
-- The builder skill paths and the files each applies to.
+- The builder skill paths and the files each applies to. For a `"kind": "refactor"` entry, add this plugin's `skills/refactoring/SKILL.md` and its `references/` (one level up from this skill's directory), applying to the whole change.
 - Its own scratch folder: `${TMPDIR:-/tmp}/estack/<id>-build`. Reviewers get `${TMPDIR:-/tmp}/estack/<id>-review-<n>`. No two agents share one.
 - This session's id (`local_…`), so the builder can send the user here for new work.
 - "Start your final message with the report block from builder.md."
@@ -71,6 +71,7 @@ Either way, what a builder does:
 - `not_started` feature: builds it test-first on `feat/<id>`, following the harden layers (code, then checks, then prose).
 - `prototyped` feature: branches `feat/<id>` off the entry's `branch` and hardens it, the same way `/estack:harden` does.
 - Bug: reproduces it with a failing test on `fix/<id>`, then fixes it.
+- Refactor: on `feat/<id>`, takes the code to the entry's measured end state without changing behavior, following `skills/refactoring`.
 
 Builders open a PR and report back. They never merge or edit the shared files.
 

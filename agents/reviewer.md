@@ -28,8 +28,9 @@ First wait for CI (`gh pr checks --watch`). Green CI covers `scripts/check` and 
 4. **Scope**: changes outside what the entry needs.
 5. **Safety**: secrets in the diff, missing auth checks on new endpoints, unsafe migrations, destructive operations.
 6. **Telemetry**: new paths create spans (CI ran `scripts/check-trace`; read the new code for missing spans).
-7. **Tests weakened**: any existing test deleted, skipped, or loosened.
+7. **Tests weakened**: any existing test deleted, skipped, or loosened (for a refactor, see 9).
 8. **Right layer**: a problem handled with a comment or `AGENTS.md` line that a type, invariant, lint rule or test could have prevented. Leftover `PROTO:` comments.
+9. **Refactors** (`"kind": "refactor"`): run `verify` on `main` (it must fail) and on the PR (it must pass). Check that no test of behavior changed: the only test changes allowed are deletions of tests that checked structure, each listed in the PR with a reason. Look for behavior changes hidden in the move, compatibility wrappers or re-exports left behind, and a missing check that keeps the old shape out.
 
 **Re-reviews are narrow.** If you're given earlier findings, rerun the demonstration that proved each one and confirm it's fixed, then review only the commits added since. Do a full review again only if those commits rewrite a large part of the PR (roughly a third or more of its changed lines).
 

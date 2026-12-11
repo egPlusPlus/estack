@@ -8,7 +8,7 @@ description: >
   (tests, lint rules, verification), then minimal prose. Ends with an independently
   reviewed PR.
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # eStack harden
@@ -22,6 +22,7 @@ Shared files live in the plugin's `shared/` folder, two levels up from this skil
 - A branch: the change is its diff against `main`. Find its entry by `branch` in `features.json` or `bugs.json`, or by the id in a `proto/<id>`, `feat/<id>` or `fix/<id>` name.
 - A feature id: its `branch` if it has one; otherwise the code that implements its behavior on `main` (for untested `merged` features).
 - A bug id: reproduce it first by following `repro`, then write a test that fails because of the bug before changing any code.
+- A `"kind": "refactor"` entry: also follow `skills/refactoring` (one level up from this skill's directory). The inventory states the end state and confirms `verify` fails on `main`.
 - No argument: the current branch if it isn't `main`; otherwise the first `prototyped` item in work order. If there's none, ask.
 
 Work on `feat/<id>` (or `fix/<id>` for bugs), created from the entry's `branch` if it has one, otherwise from `main`. Never open a PR from a `proto/` branch.

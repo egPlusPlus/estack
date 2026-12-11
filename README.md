@@ -5,7 +5,7 @@ Prototype fast, harden properly, and let agents grind through the rest, with eve
 ## How it works
 
 1. **Set up**: `/estack:greenfield` for a new project, `/estack:brownfield` for an existing one, then `/estack:doctor` to confirm it's ready.
-2. **Shape the work**: `/estack:refine` turns one task into a deeper one, and `/estack:plan` turns an architecture doc or prototype into an ordered list. Both add to `features.json`.
+2. **Shape the work**: `/estack:refine` turns one task into a deeper one, and `/estack:plan` turns an architecture doc or prototype into an ordered list. Both add to `features.json`. A refactor ("remove every `any` from src/") becomes `"kind": "refactor"` entries with a measured finish line, and grind builds them like any other entry.
 3. **See it work**: `/estack:prototype` builds it fast on a `proto/<id>` branch, with no tests.
 4. **Make it solid**: `/estack:harden` adds types, invariants, tests and checks, and opens a reviewed PR.
 5. **Scale out**: `/estack:grind` starts a builder session per item (subagents in the terminal), with a separate reviewer agent for each PR.
@@ -25,6 +25,7 @@ Prototype fast, harden properly, and let agents grind through the rest, with eve
 | `/estack:grind [ids] [--parallel N] [--figure-it-out]` | Builder sessions (subagents in the terminal) work through features and bugs in order, each in its own worktree, so you can open and steer any of them. A separate reviewer agent checks each PR, CI decides, and only the main session merges. Each turn it starts from GitHub's state (any PR without a review gets one), logs a timeline of every stage, and keeps items that share a conflict-prone file apart. `--figure-it-out` lets agents settle decisions a quick throwaway prototype can answer, so a run keeps going while you're away; every call is recorded in its PR and `PROGRESS.md`. |
 | `/estack:start [--restart [service] \| --all]` | Runs `scripts/start`, or `scripts/restart` with `--restart`, and confirms the app is healthy. A restart leaves the observability container running unless `--all`. |
 | `/estack:observe [logs] [service, trace id or text]` | Opens the live metrics in Grafana and summarizes rates, errors and latency; with `logs`, groups recent errors with their traces. |
+| `estack:refactoring` | The rules builders follow for `"kind": "refactor"` entries: a finish line a command can measure, behavior pinned first, a codemod instead of hand edits, callers moved then the old code deleted, and a lint rule so the old shape can't return. Builders get it automatically; type `/estack:refactoring` to load it yourself. |
 | `estack:typescript` | Not a command. The TypeScript rules builders follow for every `.ts` and `.tsx` file, with an example per rule. Listed under "Builder skills" in `AGENTS.md`. |
 | `/estack:right-size` | Measures each container's CPU and memory under load and sets limits in the compose files. |
 
@@ -46,7 +47,7 @@ Every problem is fixed at the highest layer that can hold it:
 
 | File | Purpose |
 |---|---|
-| `features.json` | The work list: behavior, status (`not_started` → `prototyped` → `in_review` → `merged`), branch, verify command, PR |
+| `features.json` | The work list: behavior, kind (`feature` or `refactor`), status (`not_started` → `prototyped` → `in_review` → `merged`), branch, verify command, PR |
 | `bugs.json` | Expected vs saw, severity, regression test |
 | `AGENTS.md` | The few rules code can't enforce (`CLAUDE.md` points to it) |
 | `PROGRESS.md` | Handoff note for the next session |

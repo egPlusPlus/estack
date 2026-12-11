@@ -6,7 +6,7 @@ description: >
   feature list from the prototype". Reads architecture and prototype material and writes an
   ordered, dependency-linked features.json for approval, then offers /estack:grind.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # eStack plan
@@ -35,6 +35,7 @@ Read all of the inputs before writing anything:
 Following the schema in `shared/conventions.md`:
 - One entry per observable behavior, each provable by one verify command. Split anything that needs two. Don't split for size.
 - Order so each part is reachable early: the thinnest path through every part first, then features in the order the architecture depends on them, with `depends_on` set.
+- Where the architecture changes the shape of code that already exists, write `kind: refactor` entries the way `/estack:refine` does (one level up from this skill's directory: `skills/refine/SKILL.md`, "Write the entries").
 - Behaviors the prototype already demonstrates get a `reference` field with the prototype path that shows them. They're still `not_started`: the prototype is reference code, not merged work.
 - Mark `risky` from the architecture, `AGENTS.md` and anything the user named as risky.
 - Anything the architecture plans but leaves undecided becomes a `blocked` entry with the open question as `blocked_reason`.
