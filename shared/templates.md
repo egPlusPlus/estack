@@ -13,11 +13,19 @@ Adapt each to the stack. Keep them short.
 - Start: `scripts/start`   Restart: `scripts/restart [service]`
 - All checks: `scripts/check`   Trace check: `scripts/check-trace`
 
+## Approvals
+- <Standing approvals only the user writes, such as `risky merges: after a clean review and green CI`. Agents read this section and never edit it.>
+
+## Builder skills
+- <plugin:skill each builder reads before writing code, and the file pattern it applies to. For TypeScript: `pstack:typescript-best-practices` (`**/*.ts`, `**/*.tsx`).>
+
 ## Rules code can't enforce
 - <Only lines that a type, lint rule or test can't hold. Each says why.>
 ```
 
 `CLAUDE.md` contains only `@AGENTS.md`.
+
+Under "Builder skills", list only skills that are installed. For a TypeScript project with pstack installed, list `pstack:typescript-best-practices`.
 
 When a lesson comes up, add a line here only after deciding a type, lint rule or test can't hold it (see "Where a fix goes" in `shared/conventions.md`). Delete lines that code or checks now enforce.
 
@@ -34,6 +42,9 @@ Branches and PRs, and exactly where each stopped.
 
 ## Tried and failed
 - <approach>: <what happened> (<id>)
+
+## Hotspots
+Files that cause merge conflicts, worked out by grind each run. Items that share one don't run in parallel.
 
 ## Decided while you were away
 - <decision> (<PR link>). Only after a `--figure-it-out` run; clear once reviewed.
@@ -108,7 +119,8 @@ The easy thing should be the right thing from the first commit:
       "Bash(gh pr update-branch:*)", "Bash(git push:*)", "Bash(gh pr merge:*)"
     ],
     "ask": [ "Bash(gh repo create:*)", "Edit(.github/**)", "Edit(.claude/**)"],
-    "deny": ["Bash(git push --force:*)", "Bash(git push -f:*)", "Read(.env)", "Read(.env.*)"]
+    "deny": ["Bash(git push --force:*)", "Bash(git push -f:*)", "Read(.env)", "Read(.env.*)",
+             "Bash(docker system prune:*)", "Bash(docker builder prune:*)", "Bash(docker volume prune:*)", "Bash(docker image prune:*)"]
   }
 }
 ```

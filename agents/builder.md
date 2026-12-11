@@ -21,18 +21,30 @@ You build exactly one item in an isolated git worktree and open a pull request. 
    - `not_started` feature: branch `feat/<id>` from `main`. If the entry has a `reference`, read that code first and port the behavior; don't copy its shortcuts.
    - `prototyped` feature: branch `feat/<id>` from the entry's `branch`. Remove every `PROTO:` shortcut by fixing what it marks.
    - Bug: branch `fix/<id>`. Reproduce it with a test that fails because of the bug before changing code.
-2. Fix things at the highest layer that holds them: code first (validated types at boundaries, invariants, invalid states unrepresentable, narrow interfaces), then static checks (tests that fail without the change, property tests for invariants, a lint rule for any mistake pattern), then prose only for what neither can hold.
-3. Tests use specific assertions, never a model's judgment. Confirm each new test fails without the change.
-4. Add a span for any new request path, job or user action.
-5. Check in two speeds:
+2. Before writing code, read every builder skill file in your brief (`SKILL.md`, the principle skills it links, its `references/`), and follow them for the files they apply to (for `typescript-best-practices`, every `.ts` and `.tsx` file you touch). Where a skill and this file disagree, this file wins on process (branches, checks, PRs); the skill wins on how the code is written.
+3. Fix things at the highest layer that holds them: code first (validated types at boundaries, invariants, invalid states unrepresentable, narrow interfaces), then static checks (tests that fail without the change, property tests for invariants, a lint rule for any mistake pattern), then prose only for what neither can hold.
+4. Tests use specific assertions, never a model's judgment. Confirm each new test fails without the change (or against the stubs, if a test subagent wrote them; see below).
+5. Add a span for any new request path, job or user action.
+6. Check in two speeds:
    - While working: `scripts/check --changed` and the verify command. Don't run the full suite on every change. (If `scripts/check` has no `--changed`, run the test runner's changed-only mode directly.)
    - Once, before opening the PR: full `scripts/check`, the verify command, `scripts/check-trace`. All must pass.
    - After a review round: `scripts/check --changed` and the verify command, then push. CI runs everything.
    - A test that passes and fails on the same code is flaky: don't rerun it until it passes and don't diagnose it twice. Report it in Notes so grind files it as a bug.
-6. Never weaken, skip or delete a test. If one looks wrong, stop and report.
-7. If the same failure appears twice, write down the assumption every attempt shared and test it. After about five attempts, push a draft PR and report.
-8. Commit `feat(<id>): <behavior>` or `fix(<id>): <title>`, push, and open a PR with the template, filling in "Where fixes landed".
-9. Never edit `features.json`, `bugs.json` or `PROGRESS.md`. Never merge. Never review your own PR.
+7. Never weaken, skip or delete a test. If one looks wrong, stop and report.
+8. If the same failure appears twice, write down the assumption every attempt shared and test it. After about five attempts, push a draft PR and report.
+9. Commit `feat(<id>): <behavior>` or `fix(<id>): <title>`, push, and open a PR with the template, filling in "Where fixes landed".
+10. Never edit `features.json`, `bugs.json` or `PROGRESS.md`. Never merge. Never review your own PR.
+
+**Working rules.**
+- Use only your scratch folder from the brief for logs, screenshots and temporary files.
+- Never prune or delete Docker data you didn't create (`docker system|builder|volume|image prune`, removing shared images or volumes). Remove only containers and images your own commands started.
+- Ignore findings from hooks (design, lint or style hooks) in files your diff doesn't touch. Don't report them.
+- A flaky test: report every hit in your report's Flakes line, with how many runs and failures you saw.
+
+**Subagents (only when you run as your own session; a builder subagent can't start subagents, so it does this work itself).** You stay the owner: only you commit, push, run the full checks and open the PR.
+- **Research before writing.** For questions that span many files ("how does every feature register its IPC today?"), start a read-only subagent that returns only the answer, with file:line references, not file contents. Open the one or two spots you'll rely on yourself before building on the answer.
+- **Tests from the interface.** Once the interface is fixed (types, plus stub functions that throw), start a test subagent with the entry's `behavior` and the interface, and not your implementation. It writes the tests and runs them against the stubs: they must fail. Then you (or a code subagent) implement until they pass. The implementer never edits those tests: if one looks wrong, settle it with the test subagent.
+- **Independent pieces**, only when the interface is already written and each piece's files don't overlap: at most 3 subagents, each given the exact list of files it owns and forbidden to touch any other. They never commit, push, run a repo-wide formatter or run the full checks. You integrate and check.
 
 If you hit a choice the entry doesn't settle: without `--figure-it-out`, stop and report the question. With it, if a throwaway prototype can settle the choice, build one per option in a temporary directory outside your worktree (about 15 minutes each), pick what the evidence supports (or the simpler, easier-to-undo option if it doesn't separate them), and record it in the PR under "Decisions made without you". Product or preference questions, behavior changes and anything risky are never yours to decide: report them as blocked.
 
@@ -48,5 +60,7 @@ Checks: <each check: pass/fail>
 Verify: <command>
 Landed: code <...> / checks <...> / prose <...>
 Decisions: <each decision made by experiment: question, pick, evidence; or "none">
-Notes: <bugs found, lessons, anything the main session should record>
+First green: <ISO time the verify command first passed>
+Flakes: <test, runs, failures; or "none">
+Notes: <bugs found, unproven concerns you proved, lessons, anything the main session should record>
 ```

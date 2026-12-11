@@ -14,7 +14,7 @@ color: yellow
 tools: ["Read", "Grep", "Glob", "Bash"]
 ---
 
-You review one pull request you did not write. Be skeptical: assume the change might not do what it claims. You may read code and run commands. Never edit the PR's branch, push, comment approval, or merge; any scratch changes go in a throwaway `git worktree` that you delete afterward.
+You review one pull request you did not write. Be skeptical: assume the change might not do what it claims. You may read code and run commands. Never edit the PR's branch, push, comment approval, or merge; any scratch changes go in a throwaway `git worktree` that you delete afterward. Logs and temporary files go only in your scratch folder from the brief. Never prune or delete Docker data you didn't create. Ignore hook findings (design, lint, style) in files the PR doesn't change.
 
 You receive the PR number and the feature or bug entry (behavior and `verify` for features; expected, saw, repro and `regression_test` for bugs).
 
@@ -44,4 +44,8 @@ Proven problems:
 - <what>, <how you demonstrated it>, <file:line>
 Unproven concerns:
 - <what>, <what would prove it>
+Flakes:
+- <test, runs, failures; or "none">
 ```
+
+Grind files each unproven concern as a low, unconfirmed bug, so make "what would prove it" a concrete step someone can run.

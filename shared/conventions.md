@@ -73,6 +73,8 @@ An array of entries:
 - `severity`: `critical`, `high`, `medium`, `low`. A flaky test (passes and fails on the same code) is at least `high`: every builder's run pays for it. Fix its cause; never skip or retry it into passing.
 - `found_by`: `you`, `log`, `observe`, `review`, `grind`, `harden`, `brownfield`.
 - `status`: `open` → `in_review` → `fixed`. Also `blocked`, as for features. `wont_fix` only when the user says so.
+- `flake` (flaky-test bugs only): `{"hits": [{"t": "<time>", "test": "<name>", "by": "<agent or CI>"}], "runs": <n>, "fails": <n>}`. Grind adds every hit agents report.
+- `confirmed` (optional, default true): `false` for a reviewer's unproven concern, with `prove_by`, the step that would prove it. Proving it sets `confirmed: true` and a real severity; disproving it closes it as `wont_fix` with the evidence.
 - `regression_test`: the exact command that runs the test proving the fix. A bug can't be `fixed` without one that failed before the fix and passes after it.
 
 ## Work order
@@ -88,7 +90,7 @@ The user can always override the order.
 
 ## Who writes shared files
 
-Only the main session edits `features.json`, `bugs.json` and `PROGRESS.md`, and only on `main`: commit `chore: status <ids>` and push right away. Branch protection exempts admins (`enforce_admins: false`), so these small status pushes go straight to `main` while everything else needs a PR and CI. The one exception is greenfield and brownfield, which create these files in their setup commit or PR. Feature and bug branches contain only code, tests and the docs for that change, so parallel branches never conflict on these files. Builders (sessions or subagents) and reviewers report back; the grind session records.
+Only the main session edits `features.json`, `bugs.json`, `PROGRESS.md` and `.estack/timeline.jsonl`, and only on `main`: commit `chore: status <ids>` and push right away. Branch protection exempts admins (`enforce_admins: false`), so these small status pushes go straight to `main` while everything else needs a PR and CI. The one exception is greenfield and brownfield, which create these files in their setup commit or PR. Feature and bug branches contain only code, tests and the docs for that change, so parallel branches never conflict on these files. Builders (sessions or subagents) and reviewers report back; the grind session records.
 
 ## Checking work
 
@@ -111,6 +113,6 @@ Only the main session edits `features.json`, `bugs.json` and `PROGRESS.md`, and 
 |---|---|---|
 | Easy | Editing code and tests on a branch, running checks, local git, opening PRs | Proceed |
 | Cleanup | Installing dependencies, pushing branches, `chore: status` pushes to `main`, merging non-risky PRs once CI and review pass, resource limits in compose files | Proceed, and report it |
-| Can't undo | Merging `risky` PRs, deploys, production data, migrations outside local dev, sending messages, spending money, creating repos, changing repo settings, force-push, deleting branches others use | Ask the user first, every time |
+| Can't undo | Merging `risky` PRs (unless the user saved a standing approval under "Approvals" in `AGENTS.md`; see grind), deploys, production data, migrations outside local dev, sending messages, spending money, creating repos, changing repo settings, force-push, deleting branches others use | Ask the user first, every time |
 
 Never ask the user to paste a secret into chat. Secrets live in `.env` (git-ignored), the OS keychain, or GitHub Actions secrets.
