@@ -18,7 +18,7 @@ A refactor changes how code is built, not what it does. It ends at a finish line
 | Rule | In short |
 |---|---|
 | A finish line a command can measure | The goal is a number reaching a target or a check passing: "0 imports of `legacyStore` outside `src/store/`", "0 `as` casts in `src/api/`", "one module owns pricing". "Cleaner" or "simpler" is not a finish line. The entry's `verify` command measures it, and it must fail before the refactor and pass after. |
-| Pin the behavior first | The existing tests must pass before and after, unchanged. Where coverage is thin, first add tests against the code as it is now (they pass today and must still pass at the end), then start. |
+| Pin the behavior first | The existing tests must pass before and after, unchanged. Where coverage is thin, first add tests against the code as it is now (they pass today and must still pass at the end), then start. For styles and layout, unit tests can't see a regression: pin screenshots of every affected screen and state first (Playwright `toHaveScreenshot`), and the refactor must leave them pixel-identical. |
 | Design for the end, deliver in steps | Ask what you'd build if this requirement had been there from the start. Aim for that shape, not a patch on the old one, then get there in steps. |
 
 ## While changing code

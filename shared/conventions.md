@@ -89,9 +89,10 @@ An array of entries:
 When picking what's next (grind, harden with no argument):
 1. Items `in_review` whose PR is open: get them merged (or ask the user, if risky) before starting anything new.
 2. `critical` and `high` bugs.
-3. `prototyped` features (hardening finished work beats starting new work).
-4. The next `not_started` feature whose `depends_on` are all `merged`, in file order.
-5. `medium` and `low` bugs, between features.
+3. `kind: refactor` entries that remove a hotspot (see "Hotspots" in `shared/bookkeeping.md`), and the entries that pin behavior for them. Every feature that touches a hotspot adds another conflict until it's gone, so while one is open, don't start new features that touch the same hotspot.
+4. `prototyped` features (hardening finished work beats starting new work).
+5. The next `not_started` feature whose `depends_on` are all `merged`, in file order.
+6. `medium` and `low` bugs, between features.
 
 The user can always override the order.
 

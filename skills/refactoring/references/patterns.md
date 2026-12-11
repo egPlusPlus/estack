@@ -46,6 +46,31 @@ describe("formatInvoice (current behavior)", () => {
 
 If one of these looks like a bug, don't fix it here. Report it as a bug entry, and keep the test as it is until that entry fixes it.
 
+For a CSS or layout refactor, the pins are screenshots. Write them in the entry that pins behavior, so the baseline images are merged on `main` before the refactor starts. The refactor must then leave every one identical:
+
+```ts
+// tests/visual/screens.spec.ts
+import { test, expect } from "@playwright/test";
+
+const screens = [
+  { name: "session", path: "/session/demo" },
+  { name: "notes", path: "/notes" },
+  { name: "settings", path: "/settings" },
+];
+
+for (const { name, path } of screens) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`${name} (${theme}) looks the same`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await page.goto(path);
+      await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true, maxDiffPixels: 0 });
+    });
+  }
+}
+```
+
+Cover the states styles change, not just the first paint: hover and focus on the main controls, an empty list, a long list, an error message. Create the baseline (`npx playwright test --update-snapshots`) only in that pinning entry. On the refactor branch the images are read-only: updating one is a test change the reviewer rejects.
+
 ## Design for the end, deliver in steps
 
 ```ts
