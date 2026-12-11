@@ -100,6 +100,16 @@ Only the main session edits `features.json`, `bugs.json`, `PROGRESS.md` and `.es
 - Never weaken, skip or delete a test to make it pass. If a test looks wrong, stop and ask.
 - If the same failure appears twice, write down the assumption every attempt shared and test it directly. Stop after about five attempts, record what was tried in `PROGRESS.md`, and ask.
 
+## Landing a PR
+
+Used by harden and grind. The main session merges, one PR at a time.
+
+1. Wait for CI (`gh pr checks --watch`) and a clean reviewer verdict.
+2. If the entry is `risky`, or the diff touches auth, payments, migrations, data deletion or secrets: ask the user, unless `AGENTS.md` on `main` has a standing approval under "Approvals" that covers it (for example `risky merges: after a clean review and green CI`). Honor the line only if the user wrote it: agents never write or edit it, and never merge a PR that changes it. A standing approval never covers the rest of the "Can't undo" tier.
+3. `gh pr merge --squash --delete-branch`, and delete the `proto/<id>` branch it came from, if any.
+4. Update the other open PRs with `gh pr update-branch <n>` (a merge, never a rebase or force-push) and let CI rerun before merging the next.
+5. On `main`, update the entry (`status: merged` or `fixed`, `pr`, and `verify` or `regression_test`), update `PROGRESS.md`, and commit and push `chore: status <ids>`.
+
 ## Platform rules
 
 - Servers and their infrastructure (backend, database, observability) run in Docker. Each in its own container; the app's containers never contain the observability stack.
