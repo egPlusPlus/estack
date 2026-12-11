@@ -6,7 +6,12 @@ Every `/estack:*` command follows these rules. Read this file before acting.
 
 Agents copy what already exists and take the shortest path, so make the easy thing the right thing. Every problem, mistake or lesson is fixed at the highest layer that can hold it, in this order:
 
-1. **Code.** Better architecture, stronger types, invariants and clear boundaries, so the problem can't happen again. Parse input at the edges into types that can't be invalid. Make invalid states unrepresentable. Give each part one owner and a narrow interface. Remove the shortcut rather than documenting it.
+1. **Code.** Better architecture, stronger types, invariants and clear boundaries, so the problem can't happen again. Remove the shortcut rather than documenting it.
+   - **Parse at the edges.** Outside data (requests, IPC, files, config, environment, database rows, model output) is untyped until a parse function turns it into a named domain type, where it enters. Past that point, trust the type: no second check, no defensive null test.
+   - **Make invalid states impossible.** One shape per state instead of flags and optional fields. Give values that share a primitive but mean different things (two kinds of id) their own types. When a schema owns a shape, derive the type from it instead of writing a copy.
+   - **Pure core, thin shell.** Decisions live in plain functions that take domain types and don't touch the framework. Handlers and components only wire things together.
+   - **One owner, narrow interface.** Each part has one owner and exposes as little as it can.
+   Language skills (such as `skills/typescript`) show what these look like in that language.
 2. **Static checks.** Lint rules, type checks, tests, CI, and formal verification (such as TLA+) where a concurrency or state-machine bug would be costly. These catch problems before they run and cost almost no tokens.
 3. **Prose.** Comments, `AGENTS.md` lines, rules and skills, only for what can't be enforced and needs judgment. Keep it minimal: one line that says why, never a paragraph that restates the code.
 

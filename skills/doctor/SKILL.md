@@ -24,7 +24,7 @@ Mark each one `ok`, `missing` or `blocker`, with the fix.
 5. **Branch protection.** `main` requires PRs and CI, with `enforce_admins: false` so status commits can be pushed directly (`gh api repos/{owner}/{repo}/branches/main/protection`).
 6. **Permissions.** Each builder session asks for approvals on its own, so a builder that hits a prompt while the user is away waits for hours. In `.claude/settings.json`, `allow` must cover the stack's build, test and lint commands, `scripts/check`, `scripts/check-trace`, `git` and `gh pr create`, and `deny` should block Docker pruning (`docker system|builder|volume|image prune`) so no agent can wipe shared caches.
 7. **Docker resources**, if tests run in Docker: `docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes'`. Builders and reviewers need about 2 CPUs and 4 GB each, so compare with `--parallel` (or `max parallel` in `AGENTS.md`, else 2). Raising Docker's resources is the user's setting, and it's often the biggest speedup.
-8. **Builder skills.** Each skill listed under "Builder skills" in `AGENTS.md` is installed (`~/.claude/plugins/cache/*/<plugin>/<version>/skills/<skill>/SKILL.md`).
+8. **Builder skills.** Each skill listed under "Builder skills" in `AGENTS.md` exists: `estack:` skills in this plugin's `skills/` folder, others installed (`~/.claude/plugins/cache/*/<plugin>/<version>/skills/<skill>/SKILL.md`). A TypeScript project with nothing listed should list `estack:typescript`.
 
 ## Fixes
 

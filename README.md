@@ -25,6 +25,7 @@ Prototype fast, harden properly, and let agents grind through the rest, with eve
 | `/estack:grind [ids] [--parallel N] [--figure-it-out]` | Builder sessions (subagents in the terminal) work through features and bugs in order, each in its own worktree, so you can open and steer any of them. A separate reviewer agent checks each PR, CI decides, and only the main session merges. Each turn it starts from GitHub's state (any PR without a review gets one), logs a timeline of every stage, and keeps items that share a conflict-prone file apart. `--figure-it-out` lets agents settle decisions a quick throwaway prototype can answer, so a run keeps going while you're away; every call is recorded in its PR and `PROGRESS.md`. |
 | `/estack:start [--restart [service] \| --all]` | Runs `scripts/start`, or `scripts/restart` with `--restart`, and confirms the app is healthy. A restart leaves the observability container running unless `--all`. |
 | `/estack:observe [logs] [service, trace id or text]` | Opens the live metrics in Grafana and summarizes rates, errors and latency; with `logs`, groups recent errors with their traces. |
+| `estack:typescript` | Not a command. The TypeScript rules builders follow for every `.ts` and `.tsx` file, with an example per rule. Listed under "Builder skills" in `AGENTS.md`. |
 | `/estack:right-size` | Measures each container's CPU and memory under load and sets limits in the compose files. |
 
 ## Where a fix goes
