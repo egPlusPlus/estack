@@ -37,15 +37,13 @@ Do this at the start of every turn, whatever started it (the user, a builder's n
 
 1. `git switch main && git pull`. Read `PROGRESS.md`, `features.json`, `bugs.json` and open PRs.
 2. Run `scripts/check`. If it fails on `main`, fixing that is the first item.
-3. If `scripts/check` has no `--changed` mode or `scripts/setup-worktree` is missing, add them from `shared/templates.md` as the first item (a normal PR), so every builder after it is faster.
-4. If tests run in Docker, check its CPUs and memory (`docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes'`). If builders and reviewers will share less than about 2 CPUs and 4 GB each, tell the user once: raising Docker's resources is their setting, and it's often the biggest speedup.
-5. Check that branch protection requires PRs and CI on `main`, with `enforce_admins: false` (`gh api repos/{owner}/{repo}/branches/main/protection`). If not, tell the user once and offer to set it (ask first).
+3. Run the checks in `/estack:doctor` (read the plugin's `skills/doctor/SKILL.md`, one level up from this skill's directory). A blocker stops the run. A missing `--changed` mode or `scripts/setup-worktree` becomes the first item (a normal PR), so every builder after it is faster. Tell the user about everything else once and ask before fixing it (with `--figure-it-out`, ask all of it at the start, before the user leaves). Never widen `allow` in `.claude/settings.json` without a yes.
 
 ## 2. Pick
 
 Up to N items in work order, skipping `blocked` ones and anything whose `depends_on` isn't `merged`. `in_review` items with an open PR go straight to review and merge (steps 4–5); they don't need a builder. Run items in parallel only if they don't depend on each other and don't share a hotspot; otherwise run them one after another.
 
-Work out hotspots at the start of each run (see `shared/bookkeeping.md`), and don't run two items in parallel if they share one.
+Work out the hotspots at the start of each run, as `shared/bookkeeping.md` describes.
 
 A feature is too big only if it needs more than one verify command: that's more than one behavior. Propose a split and wait for the user before editing `features.json` (with `--figure-it-out`, make the split, record it, and continue). Line count is not a reason to split.
 
@@ -53,9 +51,7 @@ A feature is too big only if it needs more than one verify command: that's more 
 
 **Sessions when you can, subagents when you can't.** If this session can start other sessions (the Claude desktop app's session tools), each builder runs in its own session. Otherwise (terminal `claude`), each builder is a `builder` subagent. Sessions give each builder its own context for long runs, let the user open and steer any builder, let a builder run its own parallel prototypes under `--figure-it-out`, and keep running if this session stops.
 
-**Before starting sessions, check permissions.** Each session asks for approvals on its own, so a builder that hits a prompt while the user is away waits for hours. Read `.claude/settings.json`: `allow` must cover the stack's build, test and lint commands, `scripts/check`, `scripts/check-trace`, `git` and `gh pr create`. `deny` should block Docker pruning (`docker system|builder|volume|image prune`), so no agent can wipe shared caches. If anything is missing, show the user what to add and ask before adding it (with `--figure-it-out`, ask once at the start, before the user leaves). Never widen `allow` without a yes.
-
-**Resolve builder skills once per run.** Read "Builder skills" in `AGENTS.md`. If it's missing and the project has `.ts` or `.tsx` files, use `pstack:typescript-best-practices`. For each skill, find its newest installed `SKILL.md` (`~/.claude/plugins/cache/*/<plugin>/<newest version>/skills/<skill>/SKILL.md`). Then add the skills it links to: any skill it names as a principle skill to apply (for `typescript-best-practices`, `principle-type-system-discipline` and `principle-boundary-discipline`, in the same plugin), and its `references/` files. Pass builders the absolute paths, not the skill names: these skills set `disable-model-invocation`, so an agent can't start them with the Skill tool, but it can read the files. If a listed skill isn't installed, tell the user once and continue without it.
+**Resolve builder skills once per run.** Read "Builder skills" in `AGENTS.md`. If it's missing or empty, builders get no skill files. For each skill, find its newest installed `SKILL.md` (`~/.claude/plugins/cache/*/<plugin>/<newest version>/skills/<skill>/SKILL.md`). Then add the skills it links to: any skill it names as a principle skill to apply (for `typescript-best-practices`, `principle-type-system-discipline` and `principle-boundary-discipline`, in the same plugin), and its `references/` files. Pass builders the absolute paths, not the skill names: these skills set `disable-model-invocation`, so an agent can't start them with the Skill tool, but it can read the files. If a listed skill isn't installed, tell the user once and continue without it.
 
 **Starting a builder session**, one per item, at most N running at once, each in its own worktree (`use_worktree: true`), started as the user's request. Title it `build <id>`. The brief contains:
 - "Act as the eStack builder: read and follow `<plugin>/agents/builder.md`", with the plugin's absolute path (two levels up from this skill's directory).

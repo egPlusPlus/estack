@@ -36,7 +36,7 @@ If architecture or design docs describe work that isn't built yet, don't turn th
 Mark anything inferred with `"inferred": true` (JSON) or `(inferred)` (Markdown).
 - `features.json`: existing behaviors as `merged`, with `verify` set only where a test truly proves the behavior (otherwise `null`). Half-built work from branches becomes `prototyped` with its existing branch name in `branch`; planned work from issues and TODOs becomes `not_started`.
 - `bugs.json`: open bug issues, failing tests and clear defects, with `found_by: brownfield` and the evidence.
-- `PROGRESS.md` and `AGENTS.md` from the templates. If a `CLAUDE.md` exists, keep it and add `@AGENTS.md` as its first line; propose moving its rules into `AGENTS.md` (only with the user's approval). Otherwise create `CLAUDE.md` containing only `@AGENTS.md`.
+- `PROGRESS.md` and `AGENTS.md` from the templates, with "Builder skills" filled as `shared/templates.md` describes. If a `CLAUDE.md` exists, keep it and add `@AGENTS.md` as its first line; propose moving its rules into `AGENTS.md` (only with the user's approval). Otherwise create `CLAUDE.md` containing only `@AGENTS.md`.
 
 ## 3. Add what eStack needs
 
@@ -62,4 +62,4 @@ On branch `chore/estack`, commit the new files (this setup PR is the one time `f
 
 ## Finish
 
-Tell the user: what the project is, how many features (and how many untested), open bugs, the top three gaps, and the next command (usually `/estack:harden` on the riskiest untested feature, or `/estack:grind`).
+Tell the user: what the project is, how many features (and how many untested), open bugs, the top three gaps, the `/estack:doctor` results, and the next command (usually `/estack:harden` on the riskiest untested feature, or `/estack:grind`).
