@@ -6,7 +6,7 @@ description: >
   project, records its features and bugs, and adds what eStack needs without disturbing
   how the project already runs.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # eStack brownfield
@@ -28,6 +28,8 @@ Use parallel subagents for large repos, one per area. Read:
 - `TODO`, `FIXME` and `HACK` comments.
 
 Try to run it the way its docs say. Note what works.
+
+If architecture or design docs describe work that isn't built yet, don't turn them into entries here: mention them in step 4 and offer `/estack:plan` after landing.
 
 ## 2. Record
 

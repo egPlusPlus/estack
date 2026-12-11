@@ -16,7 +16,7 @@ Before writing prose, say why layers 1 and 2 can't hold it.
 
 | File | Purpose |
 |---|---|
-| `features.json` | The work list. Written by refine, prototype, harden, grind and brownfield, always from the main session. |
+| `features.json` | The work list. Written by refine, plan, prototype, harden, grind and brownfield, always from the main session. |
 | `bugs.json` | Broken behavior. Written by harden, grind, observe, log, brownfield, and the main session. |
 | `PROGRESS.md` | Short handoff note: current state, what's in flight, dead ends, what's next. Under about 40 lines; overwrite stale content. |
 | `AGENTS.md` | The few working rules code and checks can't enforce. `CLAUDE.md` contains only `@AGENTS.md`. |
