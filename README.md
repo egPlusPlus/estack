@@ -37,6 +37,8 @@ Every problem is fixed at the highest layer that can hold it:
 2. **Static checks**: lint rules, tests, CI, and formal verification where it pays off. Cheap and token-efficient ways to catch problems early.
 3. **Prose**: comments, `AGENTS.md`, rules. Only for what can't be enforced, and kept minimal.
 
+How builders write and test the code within that order (tests that prove behavior, fixing causes rather than symptoms, tools for repeated edits) is in `shared/principles.md`.
+
 ## Agents never check their own work
 
 - **builder** builds, hardens or fixes one item in its own worktree and opens a PR. It never merges.

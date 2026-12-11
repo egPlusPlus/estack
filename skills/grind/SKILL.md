@@ -77,7 +77,7 @@ Builders open a PR and report back. They never merge or edit the shared files.
 
 ## 4. Review
 
-For each PR, start a separate `reviewer` agent: never the builder that wrote it, and never this session if it wrote code. Reviewers stay subagents: a review is short and should start from a fresh context. Give each one its scratch folder and log `review_started` and `review_done` in the timeline. Send proven problems back to the same builder to fix (by `SendMessage`, to its session id or agent id), then start a reviewer again with the earlier findings, so the re-review stays narrow. If builder and reviewer disagree twice on the same point, ask the user, or with `--figure-it-out`, settle it by experiment if one can (see above); otherwise mark the item `blocked` and move on.
+For each PR, start a separate `reviewer` agent, with the PR number, the entry and its scratch folder: never the builder that wrote it, and never this session if it wrote code. Reviewers stay subagents: a review is short and should start from a fresh context. Give each one its scratch folder and log `review_started` and `review_done` in the timeline. Send proven problems back to the same builder to fix (by `SendMessage`, to its session id or agent id), then start a reviewer again with the earlier findings, so the re-review stays narrow. If builder and reviewer disagree twice on the same point, ask the user, or with `--figure-it-out`, settle it by experiment if one can (see above); otherwise mark the item `blocked` and move on.
 
 ## 5. Merge (main session, one at a time)
 
