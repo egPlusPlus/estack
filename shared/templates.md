@@ -16,6 +16,13 @@ Adapt each to the stack. Keep them short.
 ## Approvals
 - <Standing approvals only the user writes, such as `risky merges: after a clean review and green CI`. Agents read this section and never edit it.>
 
+## Models
+- builder: opus medium
+- reviewer: opus medium
+- tests: opus medium
+- pieces: sonnet medium
+- research: sonnet low
+
 ## Builder skills
 - <plugin:skill each builder reads before writing code, and the file pattern it applies to. For TypeScript: `estack:typescript` (`**/*.ts`, `**/*.tsx`).>
 
@@ -24,6 +31,8 @@ Adapt each to the stack. Keep them short.
 ```
 
 `CLAUDE.md` contains only `@AGENTS.md`.
+
+Write the "Models" lines as shown: they're the defaults in "Models" in `shared/conventions.md`, written out so the user can see and change them.
 
 Under "Builder skills", list `estack:typescript` for a TypeScript project. Add other plugins' skills only if the user asks for them and they're installed.
 
