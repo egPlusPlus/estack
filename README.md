@@ -4,8 +4,8 @@ Prototype fast, harden properly, and let agents grind through the rest, with eve
 
 ## How it works
 
-1. **Set up**: `/estack:greenfield` for a new project, `/estack:brownfield` for an existing one.
-2. **Shape the work**: `/estack:refine` turns a task into a deeper one and adds it to `features.json`.
+1. **Set up**: `/estack:greenfield` for a new project, `/estack:brownfield` for an existing one, then `/estack:doctor` to confirm it's ready.
+2. **Shape the work**: `/estack:refine` turns one task into a deeper one, and `/estack:plan` turns an architecture doc or prototype into an ordered list. Both add to `features.json`.
 3. **See it work**: `/estack:prototype` builds it fast on a `proto/<id>` branch, with no tests.
 4. **Make it solid**: `/estack:harden` adds types, invariants, tests and checks, and opens a reviewed PR.
 5. **Scale out**: `/estack:grind` starts a builder session per item (subagents in the terminal), with a separate reviewer agent for each PR.
@@ -15,9 +15,11 @@ Prototype fast, harden properly, and let agents grind through the rest, with eve
 
 | Command | What it does |
 |---|---|
-| `/estack:greenfield` | Sets up a new project with the bare necessities: `features.json`, `bugs.json`, `AGENTS.md`, the observability container, start, restart and check scripts, strict types, lint and CI. |
+| `/estack:greenfield` | Sets up a new project with the bare necessities: `features.json`, `bugs.json`, `AGENTS.md`, the observability container, start, restart and check scripts, strict types, lint and CI. With an architecture or prototype folder present, hands off to `/estack:plan`. |
 | `/estack:brownfield` | Adopts an existing project: records its features and bugs, adds what eStack needs without disturbing how it runs, and lists gaps as features. |
-| `/estack:refine` | Makes a task deeper, not bigger: what a top professional would add, the rawest sources, the tools, and checks with pass bars. Adds the result to `features.json` after you approve. |
+| `/estack:doctor` | Checks that the repo is ready for grind: tools, files, scripts, a green `main`, branch protection, permissions, Docker resources and builder skills. Read-only unless you approve a fix. |
+| `/estack:refine` | Makes a task deeper, not bigger: what a top professional would add, the rawest sources, the tools, and checks with pass bars. Adds the result to `features.json` after you approve. Runs only when you type it. |
+| `/estack:plan [path]` | Turns architecture and prototype material into an ordered, dependency-linked `features.json` for your approval, then offers `/estack:grind`. Adds to an existing list without renumbering it. |
 | `/estack:prototype [id or description]` | Makes a feature work as fast as possible on `proto/<id>`. No tests. Shortcuts are marked `PROTO:` for harden to remove. |
 | `/estack:harden [branch, feature id or bug id]` | Finds which tests exist, then strengthens the change in order: code, then static checks, then minimal prose. Ends with a PR reviewed by a different agent. |
 | `/estack:grind [ids] [--parallel N] [--figure-it-out]` | Builder sessions (subagents in the terminal) work through features and bugs in order, each in its own worktree, so you can open and steer any of them. A separate reviewer agent checks each PR, CI decides, and only the main session merges. Each turn it starts from GitHub's state (any PR without a review gets one), logs a timeline of every stage, and keeps items that share a conflict-prone file apart. `--figure-it-out` lets agents settle decisions a quick throwaway prototype can answer, so a run keeps going while you're away; every call is recorded in its PR and `PROGRESS.md`. |
