@@ -117,7 +117,15 @@ The main session (refine, plan, grind's bookkeeping) runs on whatever the user p
 
 ## Who writes shared files
 
-Only the main session edits `features.json`, `bugs.json`, `PROGRESS.md` and `.estack/timeline.jsonl`, and only on `main`: commit `chore: status <ids>` and push right away. Branch protection exempts admins (`enforce_admins: false`), so these small status pushes go straight to `main` while everything else needs a PR and CI. The one exception is greenfield and brownfield, which create these files in their setup commit or PR. Feature and bug branches contain only code, tests and the docs for that change, so parallel branches never conflict on these files. Builders (sessions or subagents) and reviewers report back; the grind session records.
+**Never push to `main`, for any reason.** Every change reaches `main` through a PR whose CI passes, whatever its size: a one-line status change, an `AGENTS.md` edit, setup files. Branch protection enforces it with `enforce_admins: true`, so the rule holds even when an agent forgets it. If a push to `main` is ever refused, open a PR; never ask for the protection to be loosened.
+
+Only the main session edits `features.json`, `bugs.json`, `PROGRESS.md` and `.estack/timeline.jsonl`, and only through a **status PR**:
+1. Branch `chore/status-<YYYYMMDD-HHMM>` from `origin/main`, commit `chore: status <ids>`, push the branch and open a PR with the same title.
+2. Merge it with `gh pr merge --squash --delete-branch` once CI passes. A status PR changes only these files, so it needs no reviewer.
+
+Outside grind (refine, plan, prototype, harden, doctor), each change gets its own status PR. During a grind run, keep one status branch for the run: commit each status change to it and push, and read state from it while it's open. Merge its PR at the end of the run, before stopping to ask the user anything, and after every few feature merges so `main` stays current; then start a new status branch for the rest of the run. If `main` moved, `gh pr update-branch <n>` first.
+
+The one exception is greenfield and brownfield, which create these files in their setup PR. Feature and bug branches contain only code, tests and the docs for that change, so parallel branches never conflict on these files. Builders (sessions or subagents) and reviewers report back; the grind session records.
 
 ## Checking work
 
@@ -135,7 +143,7 @@ Used by harden and grind. The main session merges, one PR at a time.
 2. If the entry is `risky`, or the diff touches auth, payments, migrations, data deletion or secrets: ask the user, unless `AGENTS.md` on `main` has a standing approval under "Approvals" that covers it (for example `risky merges: after a clean review and green CI`). Honor the line only if the user wrote it: agents never write or edit it, and never merge a PR that changes it. A standing approval never covers the rest of the "Can't undo" tier.
 3. `gh pr merge --squash --delete-branch`, and delete the `proto/<id>` branch it came from, if any.
 4. Update the other open PRs with `gh pr update-branch <n>` (a merge, never a rebase or force-push) and let CI rerun before merging the next.
-5. On `main`, update the entry (`status: merged` or `fixed`, `pr`, and `verify` or `regression_test`), update `PROGRESS.md`, and commit and push `chore: status <ids>`.
+5. Update the entry (`status: merged` or `fixed`, `pr`, and `verify` or `regression_test`) and `PROGRESS.md` in a status PR (see "Who writes shared files").
 
 ## Platform rules
 
@@ -149,7 +157,7 @@ Used by harden and grind. The main session merges, one PR at a time.
 | Undo cost | Examples | Rule |
 |---|---|---|
 | Easy | Editing code and tests on a branch, running checks, local git, opening PRs | Proceed |
-| Cleanup | Installing dependencies, pushing branches, `chore: status` pushes to `main`, merging non-risky PRs once CI and review pass, resource limits in compose files | Proceed, and report it |
+| Cleanup | Installing dependencies, pushing branches, merging status PRs once CI passes, merging non-risky PRs once CI and review pass, resource limits in compose files | Proceed, and report it |
 | Can't undo | Merging `risky` PRs (unless the user saved a standing approval under "Approvals" in `AGENTS.md`; see grind), deploys, production data, migrations outside local dev, sending messages, spending money, creating repos, changing repo settings, force-push, deleting branches others use | Ask the user first, every time |
 
 Never ask the user to paste a secret into chat. Secrets live in `.env` (git-ignored), the OS keychain, or GitHub Actions secrets.

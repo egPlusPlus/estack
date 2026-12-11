@@ -50,7 +50,7 @@ Show the list as a short table (id, behavior, depends on, risky, effort, referen
 
 ## 5. Commit
 
-On `main`, commit and push `chore: status <ids>`.
+Record them in a status PR (see "Who writes shared files" in `shared/conventions.md`).
 
 ## 6. Hand off
 

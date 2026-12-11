@@ -37,4 +37,4 @@ Sort the open choices:
 
 ## 3. Approve and record
 
-Show the entries and the open product choices. Revise until the user approves. Then add the entries on `main` and commit and push `chore: status <ids>`.
+Show the entries and the open product choices. Revise until the user approves. Then add the entries in a status PR (see "Who writes shared files" in `shared/conventions.md`).

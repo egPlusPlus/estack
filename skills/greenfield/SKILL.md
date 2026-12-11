@@ -55,7 +55,11 @@ Run `scripts/start`, then `scripts/check`, then `scripts/check-trace` if there's
 
 Leave the architecture and prototype folders where they are and commit them with the setup.
 
-Commit `chore: estack setup`. If the user said yes to a repo: `gh repo create <name> --private --source . --remote origin --push`, then offer to turn on branch protection on `main` requiring PRs and CI, with `enforce_admins: false` so status commits can be pushed directly (ask first; it changes repo settings).
+Commit `chore: estack setup` on branch `chore/estack-setup`, never on `main`. If the user said yes to a repo:
+1. `gh repo create <name> --private --add-readme`, so GitHub creates `main` itself and nothing is pushed to it.
+2. `git remote add origin <url> && git fetch origin`, then `git rebase origin/main` on `chore/estack-setup` (if both have a README, keep the setup's).
+3. Push the branch and open a PR. Merge it once CI passes.
+4. Offer to turn on branch protection on `main` requiring PRs and CI, with `enforce_admins: true` (ask first; it changes repo settings).
 
 ## 5. Plan (only with planning inputs)
 
