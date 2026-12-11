@@ -3,15 +3,16 @@ name: grind
 description: >
   This skill should be used when the user runs /estack:grind, optionally with ids,
   --parallel N or --figure-it-out, or says "work through the features", "keep going", "grind through the
-  backlog", or "build the next features". Runs builder subagents on items from features.json
-  and bugs.json, has a separate reviewer agent check each one, and merges when CI passes.
+  backlog", or "build the next features". Starts a builder session per item from features.json
+  and bugs.json (builder subagents where sessions aren't available), has a separate reviewer
+  agent check each one, and merges when CI passes.
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # eStack grind
 
-Work through `features.json` and `bugs.json` with subagents. Agents never check their own work: builders build, a fresh `reviewer` reviews, CI decides, and only the main session merges.
+Work through `features.json` and `bugs.json` with builder sessions and reviewer subagents. Agents never check their own work: builders build, a fresh `reviewer` reviews, CI decides, and only the main session merges.
 
 Shared files live in the plugin's `shared/` folder, two levels up from this skill's directory. Read `shared/conventions.md`.
 
@@ -54,7 +55,21 @@ A feature is too big only if it needs more than one verify command: that's more 
 
 ## 3. Build
 
-Start one `builder` agent per item, each in its own worktree, with the entry, the relevant `PROGRESS.md` lines, the check commands, and whether `--figure-it-out` is on. What it does:
+**Sessions when you can, subagents when you can't.** If this session can start other sessions (the Claude desktop app's session tools), each builder runs in its own session. Otherwise (terminal `claude`), each builder is a `builder` subagent. Sessions give each builder its own context for long runs, let the user open and steer any builder, let a builder run its own parallel prototypes under `--figure-it-out`, and keep running if this session stops.
+
+**Before starting sessions, check permissions.** Each session asks for approvals on its own, so a builder that hits a prompt while the user is away waits for hours. Read `.claude/settings.json`: `allow` must cover the stack's build, test and lint commands, `scripts/check`, `scripts/check-trace`, `git` and `gh pr create`. If anything is missing, show the user what to add and ask before adding it (with `--figure-it-out`, ask once at the start, before the user leaves). Never widen `allow` without a yes.
+
+**Starting a builder session**, one per item, at most N running at once, each in its own worktree (`use_worktree: true`), started as the user's request. Title it `build <id>`. The brief contains:
+- "Act as the eStack builder: read and follow `<plugin>/agents/builder.md`", with the plugin's absolute path (two levels up from this skill's directory).
+- The entry, the relevant `PROGRESS.md` lines, the check commands, and whether `--figure-it-out` is on.
+- This session's id (`local_…`), so the builder can send the user here for new work.
+- "Start your final message with the report block from builder.md."
+
+Record each session's id next to its item. When a builder session finishes a turn, its report reaches this session as a note: treat it as a claim, and check the PR and its checks yourself before moving on. Starting a session ends nothing: keep reviewing and merging other items while builders run.
+
+**Starting a builder subagent** (fallback): one `builder` agent per item, each in its own worktree, with the same brief minus the first line.
+
+Either way, what a builder does:
 - `not_started` feature: builds it test-first on `feat/<id>`, following the harden layers (code, then checks, then prose).
 - `prototyped` feature: branches `feat/<id>` off the entry's `branch` and hardens it, the same way `/estack:harden` does.
 - Bug: reproduces it with a failing test on `fix/<id>`, then fixes it.
@@ -63,7 +78,7 @@ Builders open a PR and report back. They never merge or edit the shared files.
 
 ## 4. Review
 
-For each PR, start a separate `reviewer` agent: never the builder that wrote it, and never this session if it wrote code. Send proven problems back to the same builder (by `SendMessage`) to fix, then review again. If builder and reviewer disagree twice on the same point, ask the user, or with `--figure-it-out`, settle it by experiment if one can (see above); otherwise mark the item `blocked` and move on.
+For each PR, start a separate `reviewer` agent: never the builder that wrote it, and never this session if it wrote code. Reviewers stay subagents: a review is short and should start from a fresh context. Send proven problems back to the same builder to fix (by `SendMessage`, to its session id or agent id), then review again. If builder and reviewer disagree twice on the same point, ask the user, or with `--figure-it-out`, settle it by experiment if one can (see above); otherwise mark the item `blocked` and move on.
 
 ## 5. Merge (main session, one at a time)
 
@@ -74,8 +89,8 @@ For each PR, start a separate `reviewer` agent: never the builder that wrote it,
 
 ## 6. Continue or stop
 
-Continue with the next items until the list is empty, only blocked items remain, a risky merge awaits approval (with `--figure-it-out`, leave it waiting and continue with other items), or a stop rule fired (about five failed attempts on one item). When a stop rule fires, set that item to `blocked` with the reason and move on.
+Continue with the next items until the list is empty, only blocked items remain, a risky merge awaits approval (with `--figure-it-out`, leave it waiting and continue with other items), or a stop rule fired (about five failed attempts on one item). When a stop rule fires, set that item to `blocked` with the reason and move on. With builder sessions, when nothing is left to review or merge while builders run, end the turn: a builder finishing continues this session. Never poll.
 
 ## Report
 
-A short status table: each item worked on, its result (merged, waiting on you, stopped and why), and PR links. Then counts of what's left (`not_started`, `prototyped`, open bugs by severity) and the next item in order.
+A short status table: each item worked on, its result (merged, waiting on you, stopped and why), PR links, and its builder session if it had one. Then counts of what's left (`not_started`, `prototyped`, open bugs by severity) and the next item in order.

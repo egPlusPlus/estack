@@ -88,7 +88,7 @@ The user can always override the order.
 
 ## Who writes shared files
 
-Only the main session edits `features.json`, `bugs.json` and `PROGRESS.md`, and only on `main`: commit `chore: status <ids>` and push right away. Branch protection exempts admins (`enforce_admins: false`), so these small status pushes go straight to `main` while everything else needs a PR and CI. The one exception is greenfield and brownfield, which create these files in their setup commit or PR. Feature and bug branches contain only code, tests and the docs for that change, so parallel branches never conflict on these files. Subagents report back; the main session records.
+Only the main session edits `features.json`, `bugs.json` and `PROGRESS.md`, and only on `main`: commit `chore: status <ids>` and push right away. Branch protection exempts admins (`enforce_admins: false`), so these small status pushes go straight to `main` while everything else needs a PR and CI. The one exception is greenfield and brownfield, which create these files in their setup commit or PR. Feature and bug branches contain only code, tests and the docs for that change, so parallel branches never conflict on these files. Builders (sessions or subagents) and reviewers report back; the grind session records.
 
 ## Checking work
 
