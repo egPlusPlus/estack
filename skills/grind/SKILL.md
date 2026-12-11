@@ -53,9 +53,12 @@ A feature is too big only if it needs more than one verify command: that's more 
 
 **Resolve builder skills once per run.** Read "Builder skills" in `AGENTS.md`. If it's missing or empty, builders get no skill files. For an `estack:` skill, use `skills/<skill>/` in this plugin (one level up from this skill's directory). For another plugin's skill, find its newest installed copy (`~/.claude/plugins/cache/*/<plugin>/<newest version>/skills/<skill>/`). Either way, pass builders the absolute paths of its `SKILL.md`, its `references/` files, and any file it tells the reader to apply first, not the skill names: these skills set `disable-model-invocation`, so an agent can't start them with the Skill tool, but it can read the files. If a listed skill isn't installed, tell the user once and continue without it.
 
-**Starting a builder session**, one per item, at most N running at once, each in its own worktree (`use_worktree: true`), started as the user's request. Title it `build <id>`. The brief contains:
+**Resolve models once per run.** Read "Models" in `AGENTS.md`, filling missing lines from the defaults in "Models" in `shared/conventions.md`. Each builder runs on the builder line's model, at the entry's `effort` if it has one, otherwise the builder line's effort. Each reviewer runs on the reviewer line. Step up after two failures as that section says.
+
+**Starting a builder session**, one per item, at most N running at once, each in its own worktree (`use_worktree: true`), started as the user's request, with the builder's model and effort (if starting a session can't set effort, set it on the new session right after). Title it `build <id>`. The brief contains:
 - "Act as the eStack builder: read and follow `<plugin>/agents/builder.md`", with the plugin's absolute path (two levels up from this skill's directory).
 - The entry, the relevant `PROGRESS.md` lines, the check commands, and whether `--figure-it-out` is on.
+- Its model and effort, and the tests, pieces and research lines, for the subagents it starts.
 - The builder skill paths and the files each applies to. For a `"kind": "refactor"` entry, add this plugin's `skills/refactoring/SKILL.md` and its `references/` (one level up from this skill's directory), applying to the whole change.
 - Its own scratch folder: `${TMPDIR:-/tmp}/estack/<id>-build`. Reviewers get `${TMPDIR:-/tmp}/estack/<id>-review-<n>`. No two agents share one.
 - This session's id (`local_…`), so the builder can send the user here for new work.
@@ -65,7 +68,7 @@ Record each session's id next to its item. When a builder session finishes a tur
 
 **When a session can't be started.** The app refuses to start a session on a turn that another session's note or an automated event started. Then start a builder subagent for that item instead. Never leave a slot empty or a "start this" card waiting for the user. Start sessions on turns the user drives, and fill every slot (up to N) while the user is there. The report says which builders ran as subagents.
 
-**Starting a builder subagent** (terminal, or the fallback above): one `builder` agent per item, each in its own worktree, with the same brief minus the first line, plus the plugin's absolute path (so it can read `shared/`). A builder subagent can't start subagents of its own, so it does research and tests itself.
+**Starting a builder subagent** (terminal, or the fallback above): one `builder` agent per item, each in its own worktree, with the builder's model and effort, the same brief minus the first line, plus the plugin's absolute path (so it can read `shared/`). A builder subagent can't start subagents of its own, so it does research and tests itself.
 
 Either way, what a builder does:
 - `not_started` feature: builds it test-first on `feat/<id>`, following the harden layers (code, then checks, then prose).
@@ -77,7 +80,7 @@ Builders open a PR and report back. They never merge or edit the shared files.
 
 ## 4. Review
 
-For each PR, start a separate `reviewer` agent, with the PR number, the entry and its scratch folder: never the builder that wrote it, and never this session if it wrote code. Reviewers stay subagents: a review is short and should start from a fresh context. Give each one its scratch folder and log `review_started` and `review_done` in the timeline. Send proven problems back to the same builder to fix (by `SendMessage`, to its session id or agent id), then start a reviewer again with the earlier findings, so the re-review stays narrow. If builder and reviewer disagree twice on the same point, ask the user, or with `--figure-it-out`, settle it by experiment if one can (see above); otherwise mark the item `blocked` and move on.
+For each PR, start a separate `reviewer` agent on the reviewer line's model and effort, with the PR number, the entry and its scratch folder: never the builder that wrote it, and never this session if it wrote code. Reviewers stay subagents: a review is short and should start from a fresh context. Give each one its scratch folder and log `review_started` and `review_done` in the timeline. Send proven problems back to the same builder to fix (by `SendMessage`, to its session id or agent id), then start a reviewer again with the earlier findings, so the re-review stays narrow. If builder and reviewer disagree twice on the same point, ask the user, or with `--figure-it-out`, settle it by experiment if one can (see above); otherwise mark the item `blocked` and move on.
 
 ## 5. Merge (main session, one at a time)
 

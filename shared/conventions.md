@@ -54,6 +54,7 @@ An array of entries:
 - `status`: `not_started` → `prototyped` (works on its `branch`, no tests) → `in_review` (hardened PR open) → `merged`. Also `blocked`, with `blocked_reason`, set by the main session when a stop rule fires or the item needs something only the user can give.
 - `branch`: the branch holding the work, once there is one (`proto/<id>`, `feat/<id>`, or an existing branch adopted by brownfield). Always read it from here; never assume the name.
 - `kind` (optional): `feature` (the default when absent) or `refactor`. A refactor changes how code is built, not what it does. Its `behavior` is a structural end state a command can measure plus "the existing tests pass unchanged" (for example "0 imports of `legacyStore` outside `src/store/`, enforced by a lint rule, and the existing tests pass unchanged"), and its `verify` command fails before the refactor and passes after. Builders follow `skills/refactoring` for these entries, on the same `feat/<id>` branches, with commits named `refactor(<id>): ...`.
+- `effort` (optional): the builder's reasoning effort for this entry, `low`, `medium`, `high` or `xhigh`, overriding the builder line under "Models" in `AGENTS.md` (see "Models" below). refine and plan propose it.
 - `reference` (optional): a path to existing code that shows the behavior, such as a prototype folder. Builders port the behavior from it; they never copy its shortcuts.
 - `verify`: the exact command, runnable from the repo root, whose tests prove the behavior. Set by harden, except for `refactor` entries: their measuring command exists before any code, so refine or plan sets it when writing the entry. A `merged` entry with `verify: null` is untested existing behavior (usually from brownfield).
 
@@ -95,6 +96,24 @@ When picking what's next (grind, harden with no argument):
 6. `medium` and `low` bugs, between features.
 
 The user can always override the order.
+
+## Models
+
+`AGENTS.md` has a "Models" section, one line per role, each a model (`opus`, `sonnet`, `haiku`, `fable`, or `inherit` for the main session's model) and an effort (`low`, `medium`, `high`, `xhigh`). When the section or a line is missing, use these defaults:
+
+| Role | Default | What it does |
+|---|---|---|
+| builder | `opus medium` | Builds one entry. An entry's `effort` overrides the effort here. |
+| reviewer | `opus medium` | Reviews a PR it didn't write |
+| tests | `opus medium` | The builder's subagent that writes tests from the interface |
+| pieces | `sonnet medium` | The builder's subagents that write code against an interface it already wrote |
+| research | `sonnet low` | The builder's read-only subagents that answer questions with file:line references |
+
+The main session (refine, plan, grind's bookkeeping) runs on whatever the user picked; skills don't change it.
+
+**Effort per entry.** refine and plan propose an `effort` for each entry, shown in the approval table: `low` for mechanical work (a codemod, renames, config, copy), nothing (the builder line's default) for most entries, `high` for `risky` entries or entries with open design questions. Use `xhigh` only when the user asks.
+
+**Step up after two failures.** When a builder fails the same check twice, or the reviewer sends back proven problems twice, grind restarts the item with effort one step higher. Past `xhigh`, it moves to the next stronger model (`haiku` → `sonnet` → `opus` → `fable`) at the same effort. The same applies to a builder's subagents: a piece that fails twice is done by the builder itself. Log each step up in the timeline (`step_up`, with the old and new model and effort), and say in the PR and the final report which model and effort built it.
 
 ## Who writes shared files
 

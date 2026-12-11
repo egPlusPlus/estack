@@ -48,7 +48,7 @@ Before step 4, `scripts/check`, the test command for this entry, and `scripts/ch
 ## 4. Review and PR
 
 1. Commit `feat(<id>): <behavior>` or `fix(<id>): <title>`, push, and open a PR with the template, filling in "Where fixes landed".
-2. Start a `reviewer` agent on the PR with the entry. Never review your own change. Fix what it proves, push, and review again until it's clean. If you and the reviewer disagree twice on the same point, ask the user.
+2. Start a `reviewer` agent on the PR with the entry, on the reviewer line's model and effort (see "Models" in `shared/conventions.md`). Never review your own change. Fix what it proves, push, and review again until it's clean. If you and the reviewer disagree twice on the same point, ask the user.
 3. On `main`, set the entry's `status: in_review`, `branch`, `pr`, and the test command (`verify` for features, `regression_test` for bugs), then commit and push `chore: status <id>`.
 
 ## 5. Merge

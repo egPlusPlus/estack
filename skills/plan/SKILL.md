@@ -38,6 +38,7 @@ Following the schema in `shared/conventions.md`:
 - Where the architecture changes the shape of code that already exists, write `kind: refactor` entries the way `/estack:refine` does (one level up from this skill's directory: `skills/refine/SKILL.md`, "Write the entries").
 - Behaviors the prototype already demonstrates get a `reference` field with the prototype path that shows them. They're still `not_started`: the prototype is reference code, not merged work.
 - Mark `risky` from the architecture, `AGENTS.md` and anything the user named as risky.
+- Set `effort` where it differs from the default (see "Models" in `shared/conventions.md`).
 - Anything the architecture plans but leaves undecided becomes a `blocked` entry with the open question as `blocked_reason`.
 - If `features.json` already has entries, append with new ids. Never renumber or rewrite existing entries. If a planned behavior matches an existing entry, point to that entry instead of adding a duplicate.
 
@@ -45,7 +46,7 @@ If there's a prototype and `AGENTS.md` doesn't say so yet, add a line: the proto
 
 ## 4. Approve
 
-Show the list as a short table (id, behavior, depends on, risky, reference) and the disagreements found in step 2. Revise until the user approves it.
+Show the list as a short table (id, behavior, depends on, risky, effort, reference) and the disagreements found in step 2. Revise until the user approves it.
 
 ## 5. Commit
 
