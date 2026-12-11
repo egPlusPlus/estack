@@ -6,7 +6,7 @@ description: >
   entry with "kind": "refactor"; type /estack:refactoring to load the rules by hand.
 disable-model-invocation: true
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # eStack refactoring
@@ -31,6 +31,8 @@ A refactor changes how code is built, not what it does. It ends at a finish line
 | Structure or behavior, never both | A refactor commit changes no behavior. If you find a behavior that needs to change, it's a separate entry: report it, don't fold it in. |
 | Move the callers, then delete the old code | Move every caller to the new code and delete the old version in the same PR. No compatibility wrappers, re-exports or deprecated aliases left behind. The exception is code used outside this repo: then the entry is `risky` and the user decides. |
 | Fewer layers, less state | Inline wrappers with one caller, adapters with one implementation, and functions that only pass arguments through. Prefer returning a value to changing one, a local to a field, and deriving a value to keeping two copies in sync. A reader should find where a value comes from, and what can change it, without tracing more than a couple of files. |
+| Split big files by responsibility | Size costs readability; it rarely causes merge conflicts (see the next rule). A file is worth splitting when a reader can't find their way around it, or when unrelated changes keep landing in it, not when it passes a line count. Split it along the reasons it changes (pricing, tax, persistence), so each new file has one job. Move code without editing it, with a tool that rewrites the imports, and keep the move in its own commits, separate from any cleanup. A folder's `index.ts` may be its public entry point, exporting only what code outside the folder uses; the old file doesn't survive as a re-export. The finish line combines a size cap (`max-lines`), no import cycles, the same public exports, and the existing tests passing unchanged. |
+| Each feature owns its entry, not a line in a shared list | Merge conflicts come from files every feature appends to: a list of channel names, a registration file, startup wiring, the expected list in a test. Grind's hotspots find them. Give each feature its own module that declares its part (its channels, handlers, routes, styles), and build the shared list from those modules in one place, generated or discovered, never hand-appended. Tests derive their expected lists from the same modules. The finish line is that adding a feature edits no shared file: count the feature-specific names left in the shared files, and the target is 0. |
 | Data instead of branches | When each new case adds another `if`, or a second flag must stay in step with the first, replace them with a union, a map or a state machine. Leave small, local code alone when its shape is already clear. |
 | One decision, one place | When the same choice is made in several places, put it behind one function or value and pass the result. The smallest diff that reaches the finish line beats a larger, more elegant one. |
 
