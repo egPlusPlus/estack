@@ -8,7 +8,7 @@ description: >
   (tests, lint rules, verification), then minimal prose. Ends with an independently
   reviewed PR.
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # eStack harden
@@ -34,31 +34,25 @@ Work on `feat/<id>` (or `fix/<id>` for bugs), created from the entry's `branch` 
 
 Show the user the inventory in a few lines before changing anything.
 
-## 3. Strengthen, in order
+## 3. Strengthen and check
 
-1. **Code.** Replace shortcuts with types and structure that make the failures impossible: parse input at the boundary into validated types, make invalid states unrepresentable, give the part one owner and a narrow interface, handle each error explicitly. Remove every `PROTO:` comment by fixing what it marks.
-2. **Static checks.**
-   - Tests at the level that proves the behavior (often end to end for user-facing behavior), each failing without the change. Property-based tests for invariants (fast-check, Hypothesis, SwiftCheck).
-   - A lint rule or type-level check for any mistake pattern found, so it can't come back anywhere.
-   - Formal verification (TLA+, or a model checker) only for concurrency or state protocols where a bug would be costly, and only after the user agrees.
-   - Note the command that runs these tests; step 5 records it.
-3. **Prose.** Only what code and checks can't hold: a comment saying why, or one line in `AGENTS.md`. Say why layers 1 and 2 couldn't hold it.
+Follow `agents/builder.md` steps 3–8 (the plugin's `agents/` folder, two levels up from this skill's directory): fix each problem at the highest layer that holds it (code, then static checks, then prose), tests that fail without the change, a span for any new path, the two check speeds, flakes reported rather than retried, and never weakening a test. In addition, for harden:
+- Remove every `PROTO:` comment by fixing what it marks, and replace the other shortcuts the inventory found.
+- Property-based tests for the invariants from step 2 (fast-check, Hypothesis, SwiftCheck).
+- Formal verification (TLA+, or a model checker) only for concurrency or state protocols where a bug would be costly, and only after the user agrees.
+- For any prose you add, say why code and checks couldn't hold it.
 
-Never weaken an existing test.
+Before step 4, `scripts/check`, the test command for this entry, and `scripts/check-trace` must all pass.
 
-## 4. Check
-
-`scripts/check`, the `verify` command, and `scripts/check-trace`. All must pass.
-
-## 5. Review and PR
+## 4. Review and PR
 
 1. Commit `feat(<id>): <behavior>` or `fix(<id>): <title>`, push, and open a PR with the template, filling in "Where fixes landed".
 2. Start a `reviewer` agent on the PR with the entry. Never review your own change. Fix what it proves, push, and review again until it's clean. If you and the reviewer disagree twice on the same point, ask the user.
 3. On `main`, set the entry's `status: in_review`, `branch`, `pr`, and the test command (`verify` for features, `regression_test` for bugs), then commit and push `chore: status <id>`.
 
-## 6. Merge
+## 5. Merge
 
-When CI passes and the review is clean: if the entry is `risky` or the diff touches auth, payments, migrations, data deletion or secrets, ask the user. Otherwise merge (`gh pr merge --squash --delete-branch`, and delete the `proto/` branch it came from), then set `status: merged` (or `fixed`) on `main` and push.
+Follow "Landing a PR" in `shared/conventions.md`.
 
 ## Finish
 

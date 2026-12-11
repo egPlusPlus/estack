@@ -6,7 +6,12 @@ Every `/estack:*` command follows these rules. Read this file before acting.
 
 Agents copy what already exists and take the shortest path, so make the easy thing the right thing. Every problem, mistake or lesson is fixed at the highest layer that can hold it, in this order:
 
-1. **Code.** Better architecture, stronger types, invariants and clear boundaries, so the problem can't happen again. Parse input at the edges into types that can't be invalid. Make invalid states unrepresentable. Give each part one owner and a narrow interface. Remove the shortcut rather than documenting it.
+1. **Code.** Better architecture, stronger types, invariants and clear boundaries, so the problem can't happen again. Remove the shortcut rather than documenting it.
+   - **Parse at the edges.** Outside data (requests, IPC, files, config, environment, database rows, model output) is untyped until a parse function turns it into a named domain type, where it enters. Past that point, trust the type: no second check, no defensive null test.
+   - **Make invalid states impossible.** One shape per state instead of flags and optional fields. Give values that share a primitive but mean different things (two kinds of id) their own types. When a schema owns a shape, derive the type from it instead of writing a copy.
+   - **Pure core, thin shell.** Decisions live in plain functions that take domain types and don't touch the framework. Handlers and components only wire things together.
+   - **One owner, narrow interface.** Each part has one owner and exposes as little as it can.
+   Language skills (such as `skills/typescript`) show what these look like in that language.
 2. **Static checks.** Lint rules, type checks, tests, CI, and formal verification (such as TLA+) where a concurrency or state-machine bug would be costly. These catch problems before they run and cost almost no tokens.
 3. **Prose.** Comments, `AGENTS.md` lines, rules and skills, only for what can't be enforced and needs judgment. Keep it minimal: one line that says why, never a paragraph that restates the code.
 
@@ -16,8 +21,8 @@ Before writing prose, say why layers 1 and 2 can't hold it.
 
 | File | Purpose |
 |---|---|
-| `features.json` | The work list. Written by refine, prototype, harden, grind and brownfield, always from the main session. |
-| `bugs.json` | Broken behavior. Written by harden, grind, observe, log, brownfield, and the main session. |
+| `features.json` | The work list. Written by refine, plan, prototype, harden, grind and brownfield, always from the main session. |
+| `bugs.json` | Broken behavior. Written by the main session (harden, grind, brownfield). observe proposes entries and writes them only after the user agrees. |
 | `PROGRESS.md` | Short handoff note: current state, what's in flight, dead ends, what's next. Under about 40 lines; overwrite stale content. |
 | `AGENTS.md` | The few working rules code and checks can't enforce. `CLAUDE.md` contains only `@AGENTS.md`. |
 | `scripts/start`, `scripts/restart`, `scripts/check`, `scripts/check-trace` | Running and checking the app is code, not instructions. |
@@ -99,6 +104,16 @@ Only the main session edits `features.json`, `bugs.json`, `PROGRESS.md` and `.es
 - Tests use specific assertions and never ask a model whether output is good.
 - Never weaken, skip or delete a test to make it pass. If a test looks wrong, stop and ask.
 - If the same failure appears twice, write down the assumption every attempt shared and test it directly. Stop after about five attempts, record what was tried in `PROGRESS.md`, and ask.
+
+## Landing a PR
+
+Used by harden and grind. The main session merges, one PR at a time.
+
+1. Wait for CI (`gh pr checks --watch`) and a clean reviewer verdict.
+2. If the entry is `risky`, or the diff touches auth, payments, migrations, data deletion or secrets: ask the user, unless `AGENTS.md` on `main` has a standing approval under "Approvals" that covers it (for example `risky merges: after a clean review and green CI`). Honor the line only if the user wrote it: agents never write or edit it, and never merge a PR that changes it. A standing approval never covers the rest of the "Can't undo" tier.
+3. `gh pr merge --squash --delete-branch`, and delete the `proto/<id>` branch it came from, if any.
+4. Update the other open PRs with `gh pr update-branch <n>` (a merge, never a rebase or force-push) and let CI rerun before merging the next.
+5. On `main`, update the entry (`status: merged` or `fixed`, `pr`, and `verify` or `regression_test`), update `PROGRESS.md`, and commit and push `chore: status <ids>`.
 
 ## Platform rules
 

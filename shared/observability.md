@@ -1,6 +1,6 @@
 # Observability
 
-Used by greenfield and brownfield (to set up), harden and grind (trace check), and observe, log and right-size (to read).
+Used by greenfield and brownfield (to set up), harden and grind (trace check), and observe and right-size (to read).
 
 ## The observability container
 
@@ -22,7 +22,7 @@ Dashboards are files under `ops/grafana/`, never clicked together by hand. Start
 
 CI and agents run the same script.
 
-## Reading telemetry (observe, log, right-size)
+## Reading telemetry (observe, right-size)
 
 Read ports and paths from `compose.observability.yaml`, not defaults.
 - Metrics: Prometheus HTTP API (`/api/v1/query`, `/api/v1/query_range`) with PromQL.
