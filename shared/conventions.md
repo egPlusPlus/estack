@@ -70,7 +70,7 @@ An array of entries:
 }
 ```
 
-- `severity`: `critical`, `high`, `medium`, `low`.
+- `severity`: `critical`, `high`, `medium`, `low`. A flaky test (passes and fails on the same code) is at least `high`: every builder's run pays for it. Fix its cause; never skip or retry it into passing.
 - `found_by`: `you`, `log`, `observe`, `review`, `grind`, `harden`, `brownfield`.
 - `status`: `open` → `in_review` → `fixed`. Also `blocked`, as for features. `wont_fix` only when the user says so.
 - `regression_test`: the exact command that runs the test proving the fix. A bug can't be `fixed` without one that failed before the fix and passes after it.

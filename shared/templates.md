@@ -63,7 +63,14 @@ docker compose -f compose.observability.yaml up -d --wait       # optional for l
 
 ## scripts/check
 
-Runs every static check in order and stops at the first failure: format check, lint, type check, tests. CI runs this same script, so local and CI can't disagree.
+Two modes. CI runs the full mode, so local and CI can't disagree.
+
+- `scripts/check` (full): format check, lint and type check **in parallel**, each with its cache on (`eslint --cache`, `tsc --incremental`, ruff's and mypy's caches, and so on). If all three pass, run every test. Fail if anything fails, and print which step failed. Tests run after the static checks, not alongside them, because parallel builders already share the CPUs.
+- `scripts/check --changed`: the same static checks on files changed since `origin/main`, then only the tests affected by those changes (`vitest --changed origin/main`, `playwright test --only-changed=origin/main`, `pytest --testmon`, or the stack's equivalent). For use while working; never the last check before a PR.
+
+## scripts/setup-worktree
+
+Makes a fresh worktree ready to build in, fast. Install dependencies from the local cache instead of downloading them again: `npm ci --prefer-offline --no-audit --no-fund`, `pnpm install --frozen-lockfile --prefer-offline`, `uv sync` (cached by default), or the stack's equivalent. Never copy `.env` files; the app reads config the same way it does on `main`.
 
 ## compose.observability.yaml
 

@@ -40,7 +40,7 @@ Mark anything inferred with `"inferred": true` (JSON) or `(inferred)` (Markdown)
 
 Without changing how the app already runs:
 - `compose.observability.yaml` as a separate file, if there isn't an observability stack already.
-- `scripts/start`, `scripts/restart`, `scripts/check` and `scripts/check-trace`, wrapping the project's existing commands.
+- `scripts/start`, `scripts/restart`, `scripts/check` (with `--changed`), `scripts/check-trace` and `scripts/setup-worktree`, wrapping the project's existing commands.
 
 ## 4. Confirm, in one round
 

@@ -17,14 +17,18 @@ You build exactly one item in an isolated git worktree and open a pull request. 
 
 **In a session, you work on this one entry only.** The user may steer you on it: corrections, questions, a different approach, fixing what a reviewer found. If they ask for a new feature, a bug fix outside this entry, a change to this entry's `behavior`, or work on another entry, don't do it and don't start on it. Reply in one line that new work goes through the grind session so it lands in `features.json` and the work order, and link that session as `[grind](#<grind session id>)` from your brief. Then carry on with this entry. The PR can be as large as the behavior needs; size is no reason to stop or split, but every part you add gets tests. You receive the entry, notes from PROGRESS.md, and the check commands. Read `AGENTS.md` first.
 
-1. Work only in your worktree:
+1. Work only in your worktree. Run `scripts/setup-worktree` first (if it doesn't exist, install dependencies with the package manager's offline-cache option, such as `npm ci --prefer-offline`).
    - `not_started` feature: branch `feat/<id>` from `main`. If the entry has a `reference`, read that code first and port the behavior; don't copy its shortcuts.
    - `prototyped` feature: branch `feat/<id>` from the entry's `branch`. Remove every `PROTO:` shortcut by fixing what it marks.
    - Bug: branch `fix/<id>`. Reproduce it with a test that fails because of the bug before changing code.
 2. Fix things at the highest layer that holds them: code first (validated types at boundaries, invariants, invalid states unrepresentable, narrow interfaces), then static checks (tests that fail without the change, property tests for invariants, a lint rule for any mistake pattern), then prose only for what neither can hold.
 3. Tests use specific assertions, never a model's judgment. Confirm each new test fails without the change.
 4. Add a span for any new request path, job or user action.
-5. Check: `scripts/check`, the verify command, `scripts/check-trace`.
+5. Check in two speeds:
+   - While working: `scripts/check --changed` and the verify command. Don't run the full suite on every change. (If `scripts/check` has no `--changed`, run the test runner's changed-only mode directly.)
+   - Once, before opening the PR: full `scripts/check`, the verify command, `scripts/check-trace`. All must pass.
+   - After a review round: `scripts/check --changed` and the verify command, then push. CI runs everything.
+   - A test that passes and fails on the same code is flaky: don't rerun it until it passes and don't diagnose it twice. Report it in Notes so grind files it as a bug.
 6. Never weaken, skip or delete a test. If one looks wrong, stop and report.
 7. If the same failure appears twice, write down the assumption every attempt shared and test it. After about five attempts, push a draft PR and report.
 8. Commit `feat(<id>): <behavior>` or `fix(<id>): <title>`, push, and open a PR with the template, filling in "Where fixes landed".

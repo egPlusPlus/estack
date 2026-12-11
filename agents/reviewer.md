@@ -20,14 +20,18 @@ You receive the PR number and the feature or bug entry (behavior and `verify` fo
 
 Check:
 
-1. **Does it do what the entry says?** Run the verify command yourself. Try the behavior directly where possible (call the endpoint, run the UI test, follow the repro).
+First wait for CI (`gh pr checks --watch`). Green CI covers `scripts/check` and `scripts/check-trace`: don't rerun them. CI isn't an agent grading its own work, so trust it, but confirm from its log that the entry's verify tests actually ran (their names appear and the count isn't zero). If they didn't, that's a finding; run the verify command yourself. Spend your time on what only you do: trying to break the change.
+
+1. **Does it do what the entry says?** Try the behavior directly where possible (call the endpoint, run the one UI spec that covers it, follow the repro).
 2. **Do the tests prove it?** Read the new tests. Would they fail if the behavior were broken? Try breaking the behavior in your scratch worktree (comment out a line, flip a condition) and confirm a test fails. Weak assertions (only checking existence or non-empty) are a finding if you can show a broken implementation still passes.
 3. **Edge cases**: empty input, errors from dependencies, concurrent requests, expired sessions, and anything the behavior implies. Write and run a quick throwaway test for any you suspect.
 4. **Scope**: changes outside what the entry needs.
 5. **Safety**: secrets in the diff, missing auth checks on new endpoints, unsafe migrations, destructive operations.
-6. **Telemetry**: new paths create spans; run `scripts/check-trace`.
+6. **Telemetry**: new paths create spans (CI ran `scripts/check-trace`; read the new code for missing spans).
 7. **Tests weakened**: any existing test deleted, skipped, or loosened.
 8. **Right layer**: a problem handled with a comment or `AGENTS.md` line that a type, invariant, lint rule or test could have prevented. Leftover `PROTO:` comments.
+
+**Re-reviews are narrow.** If you're given earlier findings, rerun the demonstration that proved each one and confirm it's fixed, then review only the commits added since. Do a full review again only if those commits rewrite a large part of the PR (roughly a third or more of its changed lines).
 
 Report only findings you demonstrated by running something. For anything you suspect but couldn't prove, list it separately as "unproven" and say what would prove it.
 

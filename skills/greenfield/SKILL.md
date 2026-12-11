@@ -45,7 +45,7 @@ Skip any question the planning inputs already answer, and show what you took fro
 1. `git init -b main`, `.gitignore`, `.env.example`.
 2. `features.json` (`[]`), `bugs.json` (`[]`), `PROGRESS.md`, `AGENTS.md` and `CLAUDE.md` from the templates. Put the risky areas in `AGENTS.md`.
 3. `compose.observability.yaml` and `ops/grafana/dashboards/`. For local-only apps, ask whether they want it as an optional viewer.
-4. `scripts/start`, `scripts/restart`, `scripts/check`, `scripts/check-trace`.
+4. `scripts/start`, `scripts/restart`, `scripts/check` (with `--changed`), `scripts/check-trace`, `scripts/setup-worktree`.
 5. If the stack is known: the smallest runnable app with one health or smoke action, the OpenTelemetry SDK sending to the Collector (or the local span store for local-only apps), and the strict defaults from `shared/templates.md` (types, lint, boundary validation, one passing test). If the stack isn't decided, `scripts/check` prints "no stack yet" and exits 0, and note the gap in `PROGRESS.md`.
 6. `.github/workflows/ci.yml` running `scripts/check` (and the smoke test and trace check once there's an app), plus a secret scan, and `.github/pull_request_template.md`.
 7. Propose `.claude/settings.json` from the template; write it only after approval.

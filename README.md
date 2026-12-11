@@ -49,7 +49,7 @@ Every problem is fixed at the highest layer that can hold it:
 | `bugs.json` | Expected vs saw, severity, regression test |
 | `AGENTS.md` | The few rules code can't enforce (`CLAUDE.md` points to it) |
 | `PROGRESS.md` | Handoff note for the next session |
-| `scripts/start`, `restart`, `check`, `check-trace` | Running and checking the app, as code |
+| `scripts/start`, `restart`, `check` (full or `--changed`), `check-trace`, `setup-worktree` | Running and checking the app, and readying a worktree from the package cache, as code |
 | `compose.observability.yaml` | Grafana, Tempo, Loki, Prometheus and the OpenTelemetry Collector in one container |
 
 ## Defaults

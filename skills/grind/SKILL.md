@@ -7,7 +7,7 @@ description: >
   and bugs.json (builder subagents where sessions aren't available), has a separate reviewer
   agent check each one, and merges when CI passes.
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # eStack grind
@@ -45,7 +45,9 @@ The final report lists decisions first, then what's blocked waiting on the user.
 
 1. `git switch main && git pull`. Read `PROGRESS.md`, `features.json`, `bugs.json` and open PRs.
 2. Run `scripts/check`. If it fails on `main`, fixing that is the first item.
-3. Check that branch protection requires PRs and CI on `main`, with `enforce_admins: false` (`gh api repos/{owner}/{repo}/branches/main/protection`). If not, tell the user once and offer to set it (ask first).
+3. If `scripts/check` has no `--changed` mode or `scripts/setup-worktree` is missing, add them from `shared/templates.md` as the first item (a normal PR), so every builder after it is faster.
+4. If tests run in Docker, check its CPUs and memory (`docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes'`). If builders and reviewers will share less than about 2 CPUs and 4 GB each, tell the user once: raising Docker's resources is their setting, and it's often the biggest speedup.
+5. Check that branch protection requires PRs and CI on `main`, with `enforce_admins: false` (`gh api repos/{owner}/{repo}/branches/main/protection`). If not, tell the user once and offer to set it (ask first).
 
 ## 2. Pick
 
@@ -78,14 +80,16 @@ Builders open a PR and report back. They never merge or edit the shared files.
 
 ## 4. Review
 
-For each PR, start a separate `reviewer` agent: never the builder that wrote it, and never this session if it wrote code. Reviewers stay subagents: a review is short and should start from a fresh context. Send proven problems back to the same builder to fix (by `SendMessage`, to its session id or agent id), then review again. If builder and reviewer disagree twice on the same point, ask the user, or with `--figure-it-out`, settle it by experiment if one can (see above); otherwise mark the item `blocked` and move on.
+For each PR, start a separate `reviewer` agent: never the builder that wrote it, and never this session if it wrote code. Reviewers stay subagents: a review is short and should start from a fresh context. Send proven problems back to the same builder to fix (by `SendMessage`, to its session id or agent id), then start a reviewer again with the earlier findings, so the re-review stays narrow. If builder and reviewer disagree twice on the same point, ask the user, or with `--figure-it-out`, settle it by experiment if one can (see above); otherwise mark the item `blocked` and move on.
 
 ## 5. Merge (main session, one at a time)
 
 1. Wait for CI (`gh pr checks --watch`).
 2. `risky`, or touches auth, payments, migrations, data deletion or secrets: ask the user. Otherwise `gh pr merge --squash --delete-branch`.
 3. After each merge, update the other open PRs with `gh pr update-branch <n>` (a merge, never a rebase or force-push) and let CI rerun before merging the next. Delete the `proto/<id>` branch of anything that merged.
-4. On `main`, update statuses (`merged`, `fixed`, `pr`, `verify`, `regression_test`), record bugs that builders or reviewers found (`found_by: grind` or `review`), add any lesson at the highest layer that holds it, update `PROGRESS.md`, and commit `chore: status <ids>`.
+4. On `main`, update statuses (`merged`, `fixed`, `pr`, `verify`, `regression_test`), record bugs that builders or reviewers found (`found_by: grind` or `review`; a flaky test is always at least `high`, because every builder pays for it), add any lesson at the highest layer that holds it, update `PROGRESS.md`, and commit `chore: status <ids>`.
+
+**Repeated findings become checks.** When reviewers report the same kind of problem on two PRs (an API call with no size limit, a missing cancel test, a secret that can leak), file a bug (`found_by: review`, severity `high`) to stop it in code or a check: a wrapper whose type requires the limit, a lint rule, a shared test helper, a CI scan. Until that lands, add one line for it to `AGENTS.md` under "Rules code can't enforce", marked temporary with the bug id, and delete the line when the bug is fixed.
 
 ## 6. Continue or stop
 
