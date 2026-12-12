@@ -12,7 +12,8 @@ A choice qualifies only if a throwaway prototype can answer it with something me
 
 ## Never decide, even with the flag
 
-- Product or preference questions no experiment settles (what the feature should do, naming, look and feel, scope).
+- Product or preference questions no experiment settles (what the feature should do, naming, look and feel, scope, limits and caps, what happens in an edge state).
+- Adding work: a new entry, a refactor, a tool or a check nobody asked for. Put it under "Suggestions" in the report.
 - Anything in the "Can't undo" approval tier: risky merges, deploys, production data, migrations outside local dev, spending money, sending messages, repo settings.
 - Changing a feature's `behavior`, or deleting or weakening a test.
 
