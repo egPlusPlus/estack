@@ -7,7 +7,7 @@ description: >
   are there", "why did that request fail", or "logs for that request". Opens the live metrics
   or logs view and gives a short snapshot. Read-only.
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # eStack observe
@@ -17,6 +17,8 @@ Open the live metrics or logs and summarize what matters. Read-only. Shared file
 Mode: **logs** if the user passed `logs` or a trace id, or asked about logs, errors or why something failed; otherwise **metrics**.
 
 ## 1. Check
+
+If the repo has no telemetry (no `scripts/check-trace`), say so: metrics mode has nothing to read. Fall back to the app's own logs for logs mode, and mention that telemetry is opt-in for local-only apps (see "Platform rules" in `shared/conventions.md`) without setting it up unasked.
 
 If the observability container isn't running, offer `/estack:start`. For local-only apps, read the local span store instead (and use the container too if it's up). In logs mode, if logs aren't reaching Loki yet, fall back to `docker compose logs --tail 200 <service>` (or the app's own log output) and say so.
 

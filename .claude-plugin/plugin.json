@@ -1,12 +1,13 @@
 {
   "name": "estack",
-  "version": "2.4.0",
-  "description": "eStack: prototype fast, harden properly, and let agents grind through the work list. Sets up projects with features.json, bugs.json and an OpenTelemetry container; every change is reviewed by an agent that didn't write it, and fixes land in code and checks before prose.",
+  "version": "3.0.0",
+  "description": "eStack: build the whole app in one pass from a checked design, run it for real, then harden what's risky and let agents grind through the short list that's left. CI checks every change, risky ones are reviewed by an agent that didn't write them, and nothing becomes work without your yes.",
   "author": {
     "name": "Eddie"
   },
   "license": "MIT",
   "keywords": [
+    "one-pass-build",
     "prototyping",
     "hardening",
     "tdd",

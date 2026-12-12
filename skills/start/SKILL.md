@@ -6,7 +6,7 @@ description: >
   "restart the app", "restart the api", or "bounce it". Runs scripts/start or
   scripts/restart, waits until the app is healthy, and reports the URLs.
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # eStack start
@@ -19,4 +19,4 @@ Shared files live in the plugin's `shared/` folder, two levels up from this skil
 4. Confirm it's healthy: the health check or smoke action responds, and `docker compose ps` shows no unhealthy containers if there are any.
 5. If it fails, show the failing step and the last lines of its logs, and point to the likely cause. Don't change code; suggest `/estack:observe logs` or a fix.
 
-Report: what started or restarted, the app URL, and the Grafana URL (or where the local span store is, for local-only apps).
+Report: what started or restarted, the app URL, and, where telemetry is on, the Grafana URL (or where the local span store is).

@@ -22,11 +22,15 @@ The cause is the first place the system did something it shouldn't, or failed to
 
 ## Build the tool
 
-When a change repeats across more than a few places, write the tool that makes it (a codemod, a script, a generator) instead of making every edit by hand. Do the first case by hand, run the tool on that case to prove it gives the same result, then run it everywhere. It must be safe to run twice. Keep it as small as the job needs, never a framework.
+When a change repeats across more than a few places, write the tool that makes it (a codemod, a script, a generator) instead of making every edit by hand. Do the first case by hand, run the tool on that case to prove it gives the same result, then run it everywhere. It must be safe to run twice. Keep it as small as the job needs, never a framework. A one-off tool is deleted when the change lands: don't commit it with tests of its own unless a later entry will run it again.
 
 ## Small steps that each end green
 
 Order work as steps that each end in a state a check can confirm, and don't start the next step until the current one passes: the failing test before the fix, deletions before new structure, the baseline before the change. In a run of similar edits, check after each one, even when a tool made them.
+
+## Run it for real
+
+Passing tests show the code agrees with the tests. Before calling a feature done, do what a user would do, once, in the running app: open the screen, click the thing, use a real file. A path that needs something you don't have (a paid key, a model file, a device) is reported as "not run for real", by name, never folded into "works". Mocks stand in for a service during tests; they don't stand in for this.
 
 ## Explain the number
 

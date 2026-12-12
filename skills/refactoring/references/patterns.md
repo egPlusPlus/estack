@@ -46,7 +46,7 @@ describe("formatInvoice (current behavior)", () => {
 
 If one of these looks like a bug, don't fix it here. Report it as a bug entry, and keep the test as it is until that entry fixes it.
 
-For a CSS or layout refactor, the pins are screenshots. Write them in the entry that pins behavior, so the baseline images are merged on `main` before the refactor starts. The refactor must then leave every one identical:
+For a CSS or layout refactor where the entry requires that nothing look different, the pins are screenshots. Pin the screens the refactor touches, in their main states, not every screen and state: the whole check has to fit the test budget, and a 20-minute visual suite costs more than the refactor saves. Write them in the entry that pins behavior, so the baseline images are merged on `main` before the refactor starts. The refactor must then leave every one identical. Where the entry doesn't require it, compare before and after by eye and say so in the PR:
 
 ```ts
 // tests/visual/screens.spec.ts
@@ -261,6 +261,8 @@ Keep the move separate from cleanup. If a moved function deserves a rewrite, tha
 Add `npx madge --circular --extensions ts src` to `scripts/check`, or a `no-circular` rule in `dependency-cruiser`, so a cycle between the new files fails CI.
 
 ## Each feature owns its entry, not a line in a shared list
+
+Use this only when the entry asks for it. Shared lists conflict when several builders append to them at once; one builder at a time removes the conflicts without any new code, and this pattern leaves a generator or discovery step the project then maintains.
 
 The typical case is an Electron app's IPC. Every feature appends a channel name to `src/shared/ipc.ts`, a method to `preload.ts`, a handler registration to `main.ts`, and a line to the expected-channels list in a test. Any two features built in parallel conflict in all four files, however small those files are.
 

@@ -2,6 +2,8 @@
 
 Used by greenfield and brownfield (to set up), harden and grind (trace check), and observe and right-size (to read).
 
+**When this applies.** Apps with a server: always. Local-only apps: only if the user asked for telemetry (see "Platform rules" in `shared/conventions.md`). A repo has telemetry on exactly when `scripts/check-trace` exists; where it doesn't, nothing in this file applies and no skill or agent adds spans, a span store or a trace check.
+
 ## The observability container
 
 One container, separate from the app's containers, in `compose.observability.yaml`:
@@ -33,12 +35,12 @@ Read ports and paths from `compose.observability.yaml`, not defaults.
 
 ## Local-only apps
 
-For apps with no server part the user runs (see Platform rules in `shared/conventions.md`).
+For apps with no server part the user runs (see Platform rules in `shared/conventions.md`), when the user has turned telemetry on.
 
 **Recording.** OpenTelemetry SDK in the process that does the work (the Electron main process, the Mac app). Sandboxed windows send events over IPC; they don't create spans. One root span per user-felt action (a voice turn, an export), one child span per step (model call, transcription, speech, database write), with attributes for size and cost (input size, audio seconds, tokens, model id).
 
 **Where spans go**, chosen by configuration:
-1. **Local span store, always on.** A `spans` table in the app's SQLite file, or a JSONL file in its data folder, with a rolling window (e.g. 7 days). The trace check, observe and log read this, so they work without Docker and in CI.
+1. **Local span store.** A `spans` table in the app's SQLite file, or a JSONL file in its data folder, with a rolling window (e.g. 7 days). The trace check, observe and log read this, so they work without Docker and in CI.
 2. **OTLP to `localhost:4318`, development only, optional.** To the observability container or a small native viewer. Export failures are silent and never slow the app.
 
 Shipped builds keep only the local store. Never send telemetry off the machine by default; remote reporting is an opt-in decision the user makes. Never record prompts, transcripts, audio or replies in spans, only sizes, durations and ids.
