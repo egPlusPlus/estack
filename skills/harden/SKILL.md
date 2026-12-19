@@ -8,7 +8,7 @@ description: >
   invariants, boundaries), then static checks (tests, lint rules), then minimal prose. Ends
   with a review by a different agent before anything lands.
 metadata:
-  version: "3.0.0"
+  version: "4.0.0"
 ---
 
 # eStack harden

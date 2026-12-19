@@ -1,6 +1,6 @@
 {
   "name": "estack",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "eStack: track a project's features, bugs and progress in files so any session can pick it up. Works across several repos and real devices, keeps \"tests pass\" apart from \"proven\", and queues what only you can judge for your review.",
   "author": {
     "name": "Eddie"
