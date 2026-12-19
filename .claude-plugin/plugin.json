@@ -1,7 +1,7 @@
 {
   "name": "estack",
-  "version": "4.0.0",
-  "description": "eStack: track a project's features, bugs and progress in files so any session can pick it up. Works across several repos and real devices, keeps \"tests pass\" apart from \"proven\", and queues what only you can judge for your review.",
+  "version": "5.0.0",
+  "description": "eStack: track what a project does and promises (requirements), what there is to do (tasks), bugs and progress in files so any session can pick it up. Works across several repos and real devices, shows a feature map of features and guarantees with how each is enforced, keeps \"tests pass\" apart from \"proven\", and queues what only you can judge for your review.",
   "author": {
     "name": "Eddie"
   },
@@ -9,7 +9,11 @@
   "keywords": [
     "handover",
     "features",
+    "requirements",
+    "tasks",
     "bugs",
+    "feature-map",
+    "guarantees",
     "progress",
     "prototyping",
     "hardening",

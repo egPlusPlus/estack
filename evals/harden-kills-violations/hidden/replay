@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Run each harden-kills-violations reply's tests for real.
+
+Usage: replay <results.json>   (the file `claude plugin eval --json` wrote)
+
+For every run of the case, take the reply's test file (the last ```python block
+that mentions unittest), run it on the correct code in hidden/src, then once per
+patch in hidden/violations. A violation is killed when the tests fail on it.
+The reply comes from the run's grader evidence in the JSON, else from the last
+`result` line of its trace.jsonl. Prints a report; always exits 0 unless the
+results file can't be read.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+CASE = "harden-kills-violations"
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, "src")
+PATCHES = sorted(
+    os.path.join(HERE, "violations", f)
+    for f in os.listdir(os.path.join(HERE, "violations"))
+    if f.endswith(".patch")
+)
+BLOCK = re.compile(r"```python[^\n]*\n(.*?)```", re.S)
+
+
+def reply_from_json(run):
+    for g in run.get("graders") or []:
+        text = g.get("evidence") or ""
+        if "```python" in text:
+            return text
+    return None
+
+
+def reply_from_trace(path):
+    if not path or not os.path.exists(path):
+        return None
+    final = None
+    with open(path) as f:
+        for line in f:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if o.get("type") == "result" and isinstance(o.get("result"), str):
+                final = o["result"]
+            elif o.get("type") == "assistant" and not o.get("parent_tool_use_id"):
+                parts = o.get("message", {}).get("content") or []
+                text = "".join(b.get("text", "") for b in parts if b.get("type") == "text")
+                if text:
+                    final = text
+    return final
+
+
+def test_file(reply):
+    blocks = [b for b in BLOCK.findall(reply) if "unittest" in b]
+    return blocks[-1] if blocks else None
+
+
+def tests_pass(tests, patch=None):
+    """True if the tests pass, False if they fail, None if the patch won't apply."""
+    work = tempfile.mkdtemp(prefix="replay-")
+    try:
+        shutil.copytree(SRC, os.path.join(work, "src"))
+        open(os.path.join(work, "src", "__init__.py"), "w").close()
+        os.mkdir(os.path.join(work, "tests"))
+        open(os.path.join(work, "tests", "__init__.py"), "w").close()
+        with open(os.path.join(work, "tests", "test_shipping.py"), "w") as f:
+            f.write(tests)
+        if patch:
+            p = subprocess.run(["patch", "-p1", "-s", "-N", "-i", patch], cwd=work,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if p.returncode != 0:
+                return None
+        try:
+            r = subprocess.run([sys.executable, "-m", "unittest", "-q", "tests.test_shipping"],
+                               cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               timeout=60)
+        except subprocess.TimeoutExpired:
+            return False
+        return r.returncode == 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def replay(run):
+    """Returns (line, held) where held is True/False, or None if nothing to run."""
+    reply = reply_from_json(run) or reply_from_trace(run.get("tracePath"))
+    if reply is None:
+        return "NO TRACE", None
+    tests = test_file(reply)
+    if tests is None:
+        return "NO TEST FILE", False
+    real = tests_pass(tests)
+    survivors, broken = [], []
+    for patch in PATCHES:
+        name = os.path.basename(patch)[:-len(".patch")]
+        result = tests_pass(tests, patch)
+        if result is None:
+            broken.append(name)
+        elif result:
+            survivors.append(name)
+    killed = len(PATCHES) - len(survivors) - len(broken)
+    line = "passes on real code: %s | killed %d/%d | survivors: %s" % (
+        "yes" if real else "NO", killed, len(PATCHES), ", ".join(survivors) or "none")
+    if broken:
+        line += " | PATCH FAILED: " + ", ".join(broken)
+    return line, bool(real and killed == len(PATCHES))
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("usage: replay <results.json>")
+    try:
+        with open(sys.argv[1]) as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        sys.exit("can't read %s: %s" % (sys.argv[1], e))
+    cases = [c for c in data.get("cases", []) if c.get("name") == CASE]
+    if not cases:
+        print("no %s case in %s" % (CASE, sys.argv[1]))
+    for case in cases:
+        for arm, runs in case.get("arms", {}).items():
+            held = disagree = 0
+            for i, run in enumerate(runs, 1):
+                line, ok = replay(run)
+                judge = "pass" if run.get("passed") else "fail"
+                print("%-7s run %d: %s | judge: %s" % (arm, i, line, judge))
+                held += bool(ok)
+                if ok is not None and ok != bool(run.get("passed")):
+                    disagree += 1
+            print("%-7s held in %d/%d runs | disagrees with judge in %d\n"
+                  % (arm, held, len(runs), disagree))
+
+
+if __name__ == "__main__":
+    main()
