@@ -1,67 +1,67 @@
 # eStack
 
-Prototype fast, harden properly, and let agents grind through the rest, with every change checked by something other than the agent that made it.
+Keep a project's state in files instead of in a conversation: what exists, what is broken, what has only been tested versus actually shown to work, and what is waiting on you. Built for projects that span several repos and have to work on real devices.
 
 ## How it works
 
-1. **Set up**: `/estack:greenfield` for a new project, `/estack:brownfield` for an existing one, then `/estack:doctor` to confirm it's ready.
-2. **Shape the work**: `/estack:refine` turns one task into a deeper one, and `/estack:plan` turns an architecture doc or prototype into an ordered list. Both add to `features.json`. A refactor ("remove every `any` from src/") becomes `"kind": "refactor"` entries with a measured finish line, and grind builds them like any other entry.
-3. **See it work**: `/estack:prototype` builds it fast on a `proto/<id>` branch, with no tests.
-4. **Make it solid**: `/estack:harden` adds types, invariants, tests and checks, and opens a reviewed PR.
-5. **Scale out**: `/estack:grind` starts a builder session per item (subagents in the terminal), with a separate reviewer agent for each PR.
-6. **Run and watch**: `/estack:start` (and `--restart`), `/estack:observe` (metrics or logs), `/estack:right-size`.
+1. **Set up once**: `/estack:adopt` reads the project and writes the files.
+2. **Start a session**: `/estack:resume` reads them, checks them against what is really on disk, running and installed, and tells you what is waiting on you.
+3. **Try an idea**: `/estack:prototype` builds it fast on its own branches, with no tests, and writes down what you should try.
+4. **Say how it went**: `/estack:review` walks you through everything only you can settle and records your answers.
+5. **Make it solid**: `/estack:harden` adds types, invariants and tests, and has a different agent review it before it lands.
+6. **Keep the record honest**: `/estack:log` adds a feature or a bug, `/estack:check` runs every repo's checks, `/estack:status` answers "what's left".
+7. **Stop**: `/estack:handover` rewrites the progress note so the next session can carry on.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/estack:greenfield` | Sets up a new project with the bare necessities: `features.json`, `bugs.json`, `AGENTS.md`, the observability container, start, restart and check scripts, strict types, lint and CI. With an architecture or prototype folder present, hands off to `/estack:plan`. |
-| `/estack:brownfield` | Adopts an existing project: records its features and bugs, adds what eStack needs without disturbing how it runs, and lists gaps as features. |
-| `/estack:doctor` | Checks that the repo is ready for grind: tools, files, scripts, a green `main`, branch protection, permissions, Docker resources and builder skills. Read-only unless you approve a fix. |
-| `/estack:refine` | Makes a task deeper, not bigger: what a top professional would add, the rawest sources, the tools, and checks with pass bars. Adds the result to `features.json` after you approve. Runs only when you type it. |
-| `/estack:plan [path]` | Turns architecture and prototype material into an ordered, dependency-linked `features.json` for your approval, then offers `/estack:grind`. Adds to an existing list without renumbering it. |
-| `/estack:prototype [id or description]` | Makes a feature work as fast as possible on `proto/<id>`. No tests. Shortcuts are marked `PROTO:` for harden to remove. |
-| `/estack:harden [branch, feature id or bug id]` | Finds which tests exist, then strengthens the change in order: code, then static checks, then minimal prose. Ends with a PR reviewed by a different agent. |
-| `/estack:grind [ids] [--parallel N] [--figure-it-out]` | Builder sessions (subagents in the terminal) work through features and bugs in order, each in its own worktree, so you can open and steer any of them. A separate reviewer agent checks each PR, CI decides, and only the main session merges. Each turn it starts from GitHub's state (any PR without a review gets one), logs a timeline of every stage, and keeps items that share a conflict-prone file apart. `--figure-it-out` lets agents settle decisions a quick throwaway prototype can answer, so a run keeps going while you're away; every call is recorded in its PR and `PROGRESS.md`. |
-| `/estack:start [--restart [service] \| --all]` | Runs `scripts/start`, or `scripts/restart` with `--restart`, and confirms the app is healthy. A restart leaves the observability container running unless `--all`. |
-| `/estack:observe [logs] [service, trace id or text]` | Opens the live metrics in Grafana and summarizes rates, errors and latency; with `logs`, groups recent errors with their traces. |
-| `estack:refactoring` | The rules builders follow for `"kind": "refactor"` entries: a finish line a command can measure, behavior pinned first, a codemod instead of hand edits, callers moved then the old code deleted, splitting by responsibility rather than size, per-feature modules instead of shared lists that cause merge conflicts, and a lint rule so the old shape can't return. Builders get it automatically; type `/estack:refactoring` to load it yourself. |
-| `estack:typescript` | Not a command. The TypeScript rules builders follow for every `.ts` and `.tsx` file, with an example per rule. Listed under "Builder skills" in `AGENTS.md`. |
-| `/estack:right-size` | Measures each container's CPU and memory under load and sets limits in the compose files. |
+| `/estack:adopt` | Sets the files up on an existing project, one repo or several. Reads the code, history and READMEs, records what exists, marks anything it inferred, and adds a check script to each repo. |
+| `/estack:resume` | Run at the start of a session. Reads the files, then checks them against reality: which branch each repo is on, what is uncommitted or unpushed, what is running and which build is installed where. Reports anything that drifted. Read-only. |
+| `/estack:handover` | Rewrites `PROGRESS.md`: what works, what is in flight and exactly where it stopped, what is waiting on you, what is running and installed, what was tried and failed, what is next. |
+| `/estack:status [repo, place, status or id]` | A table of features and bugs, from the files and never from memory. Says what stands between each item and proven. |
+| `/estack:log <description>` | Adds or updates one feature or bug from a plain description, in the right shape. Also how you shelve something or put a hold on it. |
+| `/estack:review [id]` | Shows what is waiting on you: things to **try**, choices to **decide**, and things to **approve**. One at a time, with the steps, what good looks like and what the agent wasn't sure of. Records your answer in your own words. Agents never answer for you. |
+| `/estack:prototype [id or description]` | Makes a feature work as fast as possible on `proto/<id>` in each repo it touches. No tests, never merged. Shortcuts are marked `PROTO:` for harden to remove. |
+| `/estack:harden [branch, feature id or bug id]` | Turns a prototype or an untested feature into a real one: code, then static checks, then minimal prose. Reviewed by a different agent before it lands. |
+| `/estack:check [repo or id]` | Runs each repo's `scripts/check` and the entries' verify commands, and records the result against the features they prove. Says what was skipped and what the checks can't see. |
+
+## Two kinds of finished
+
+- **Tests pass**: the checks prove it.
+- **Proven**: it has been shown to work in every place it has to, such as a real tablet or a Windows machine. For a place only you can reach, that takes your answer.
+
+Code that has never run where it has to work is "tests pass" at most, however many tests it has. Every report keeps the two apart.
 
 ## Where a fix goes
 
 Every problem is fixed at the highest layer that can hold it:
 
-1. **Code**: better architecture, stronger types and invariants, clear boundaries. Agents copy what exists and take the shortest path, so make the easy thing the right thing, and problems disappear for good.
-2. **Static checks**: lint rules, tests, CI, and formal verification where it pays off. Cheap and token-efficient ways to catch problems early.
+1. **Code**: better architecture, stronger types and invariants, clear boundaries.
+2. **Static checks**: lint rules, tests, and formal verification where it pays off.
 3. **Prose**: comments, `AGENTS.md`, rules. Only for what can't be enforced, and kept minimal.
 
-How builders write and test the code within that order (tests that prove behavior, fixing causes rather than symptoms, tools for repeated edits) is in `shared/principles.md`.
+A question for you is the same kind of last resort: agents ask only what no check can decide. How code is written and tested within that order is in `shared/principles.md`.
 
-## Agents never check their own work
+## Nobody checks their own work
 
-- **builder** builds, hardens or fixes one item in its own worktree and opens a PR. It never merges.
-- **reviewer** checks a PR it didn't write and reports only problems it proved by running something.
-- CI is required by branch protection, so it holds even if an agent ignores a rule.
+- The session that wrote a change never reviews it. A fresh **reviewer** agent does, and reports only problems it proved by running something.
+- **You** decide what no check can: how it feels, how it looks, whether it works on your device. No agent ever marks one of those as passed.
+- Work with a **hold** on it never lands, whatever the checks say. Only you clear a hold.
+- Installing on a device or restarting an app you use asks first, unless you wrote a standing approval.
 
-## What it creates in your repo
+## What it creates
+
+In one place for the whole project, the **home**: the repo root, or for several repos the folder that holds them.
 
 | File | Purpose |
 |---|---|
-| `features.json` | The work list: behavior, kind (`feature` or `refactor`), status (`not_started` → `prototyped` → `in_review` → `merged`), branch, verify command, PR |
-| `bugs.json` | Expected vs saw, severity, regression test |
-| `AGENTS.md` | The few rules code can't enforce (`CLAUDE.md` points to it) |
-| `PROGRESS.md` | Handoff note for the next session |
-| `scripts/start`, `restart`, `check` (full or `--changed`), `check-trace`, `setup-worktree` | Running and checking the app, and readying a worktree from the package cache, as code |
-| `compose.observability.yaml` | Grafana, Tempo, Loki, Prometheus and the OpenTelemetry Collector in one container |
-
-## Defaults
-
-- OpenTelemetry from the first commit. Telemetry goes to its own container, separate from the app.
-- Servers run in Docker. Local-only apps (no server you run) need no Docker: telemetry goes to a local span store, and Grafana is an optional viewer.
-- PRs touching auth, payments, migrations, data deletion or secrets wait for you to merge.
+| `features.json` | One entry per behavior: the repos it touches, status (`not_started` → `prototyped` → `tests_pass` → `proven`), branches, the command that proves it, where it has been proven, any hold, and a review note when only you can judge it |
+| `bugs.json` | Expected vs saw, where it was seen, severity, regression test |
+| `PROGRESS.md` | The handover note for the next session |
+| `AGENTS.md` | The repos, the places, your standing approvals, and the few rules code can't enforce (`CLAUDE.md` points to it) |
+| `scripts/check` in each repo | Every check that repo has, as one command |
 
 ## Requirements
 
-`git`, the GitHub CLI (`gh`) logged in, and Docker (Docker Desktop, Colima or OrbStack) unless the app is local-only.
+`git`. The GitHub CLI (`gh`) only for repos that land changes by pull request.

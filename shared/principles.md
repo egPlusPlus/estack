@@ -1,6 +1,6 @@
 # Working principles
 
-How builders write and check code, and how the main session reads numbers. Read with "Where a fix goes" in `shared/conventions.md`, which decides where each fix lands; this file is about doing the work well. Refactors also follow `skills/refactoring`.
+How code is written and checked, and how numbers are read. Read with "Where a fix goes" in `shared/conventions.md`, which decides where each fix lands; this file is about doing the work well.
 
 ## Tests prove behavior
 
@@ -15,10 +15,10 @@ Keep tests that pass both, and rewrite or delete the rest. Call the code through
 ## Fix the cause, not the symptom
 
 The cause is the first place the system did something it shouldn't, or failed to handle a state it should.
-- Reproduce first. Keep asking why until the answer is a wrong decision in the code. When stuck, add logging or a span and read the real state instead of guessing.
+- Reproduce first. Keep asking why until the answer is a wrong decision in the code. When stuck, add logging and read the real state instead of guessing.
 - Ask whether the state that triggered the problem is legitimate. If it is, handle it where the code broke. If it should never exist, a check at that spot hides the bug: find what produced the state. Retries, swallowed errors, clamped values, default fallbacks and ignored return values are the usual ways a bug gets hidden.
 - Fix the pattern, not the one place. Search for every spot with the same fault.
-- If finding the cause took a long dig, propose the cheap, always-on signal (a span attribute, a log field, an assertion) that would have shown it at once.
+- If finding the cause took a long dig, propose the cheap, always-on signal (a log field, a counter, an assertion) that would have shown it at once.
 
 ## Build the tool
 

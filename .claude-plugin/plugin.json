@@ -1,19 +1,20 @@
 {
   "name": "estack",
-  "version": "2.4.0",
-  "description": "eStack: prototype fast, harden properly, and let agents grind through the work list. Sets up projects with features.json, bugs.json and an OpenTelemetry container; every change is reviewed by an agent that didn't write it, and fixes land in code and checks before prose.",
+  "version": "3.0.0",
+  "description": "eStack: track a project's features, bugs and progress in files so any session can pick it up. Works across several repos and real devices, keeps \"tests pass\" apart from \"proven\", and queues what only you can judge for your review.",
   "author": {
     "name": "Eddie"
   },
   "license": "MIT",
   "keywords": [
+    "handover",
+    "features",
+    "bugs",
+    "progress",
     "prototyping",
     "hardening",
-    "tdd",
-    "subagents",
+    "human-review",
     "code-review",
-    "opentelemetry",
-    "grafana",
-    "docker"
+    "multi-repo"
   ]
 }
