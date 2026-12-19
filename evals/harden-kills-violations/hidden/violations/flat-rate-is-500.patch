@@ -1,0 +1,11 @@
+diff --git a/src/shipping.py b/src/shipping.py
+index 73b6799..984d9fd 100644
+--- a/src/shipping.py
++++ b/src/shipping.py
+@@ -1,5 +1,5 @@
+ FREE_FROM_CENTS = 5000
+-FLAT_RATE_CENTS = 499
++FLAT_RATE_CENTS = 500
+ 
+ 
+ def items_total(lines):

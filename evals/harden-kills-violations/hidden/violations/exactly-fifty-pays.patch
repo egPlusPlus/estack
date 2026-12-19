@@ -1,0 +1,10 @@
+diff --git a/src/shipping.py b/src/shipping.py
+index 73b6799..4fbb8c8 100644
+--- a/src/shipping.py
++++ b/src/shipping.py
+@@ -9,4 +9,4 @@ def items_total(lines):
+ def shipping_cents(lines, tier):
+     if tier == "wholesale":
+         return 0
+-    return 0 if items_total(lines) >= FREE_FROM_CENTS else FLAT_RATE_CENTS
++    return 0 if items_total(lines) > FREE_FROM_CENTS else FLAT_RATE_CENTS

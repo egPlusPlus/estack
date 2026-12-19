@@ -4,13 +4,13 @@
     "name": "Eddie"
   },
   "metadata": {
-    "description": "eStack: handover, tracking and human review for software projects built with Claude."
+    "description": "eStack: requirements, tasks, handover and human review for software projects built with Claude."
   },
   "plugins": [
     {
       "name": "estack",
       "source": "./",
-      "description": "Track features, bugs and progress in files any session can pick up; prototype, harden, and queue what only you can judge."
+      "description": "Track requirements, tasks, bugs and progress in files any session can pick up; see a feature map of what is enforced and proven; prototype, harden, and queue what only you can judge."
     }
   ]
 }
