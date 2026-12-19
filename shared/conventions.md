@@ -7,37 +7,42 @@ Every `/estack:*` command follows these rules. Read this file before acting.
 Agents copy what already exists and take the shortest path, so make the easy thing the right thing. Every problem, mistake or lesson is fixed at the highest layer that can hold it, in this order:
 
 1. **Code.** Better architecture, stronger types, invariants and clear boundaries, so the problem can't happen again. Remove the shortcut rather than documenting it.
-   - **Parse at the edges.** Outside data (requests, IPC, files, config, environment, database rows, model output) is untyped until a parse function turns it into a named domain type, where it enters. Past that point, trust the type: no second check, no defensive null test.
-   - **Make invalid states impossible.** One shape per state instead of flags and optional fields. Give values that share a primitive but mean different things (two kinds of id) their own types. When a schema owns a shape, derive the type from it instead of writing a copy.
-   - **Pure core, thin shell.** Decisions live in plain functions that take domain types and don't touch the framework. Handlers and components only wire things together.
+   - **Parse at the edges.** Outside data (network, IPC, files, config, environment, model output) is untyped until a parse function turns it into a named domain type, where it enters. Past that point, trust the type.
+   - **Make invalid states impossible.** One shape per state instead of flags and optional fields. Values that share a primitive but mean different things get their own types.
+   - **Pure core, thin shell.** Decisions live in plain functions that take domain types and don't touch the framework or the platform.
    - **One owner, narrow interface.** Each part has one owner and exposes as little as it can.
-   Language skills (such as `skills/typescript`) show what these look like in that language.
-2. **Static checks.** Lint rules, type checks, tests, CI, and formal verification (such as TLA+) where a concurrency or state-machine bug would be costly. These catch problems before they run and cost almost no tokens.
-3. **Prose.** Comments, `AGENTS.md` lines, rules and skills, only for what can't be enforced and needs judgment. Keep it minimal: one line that says why, never a paragraph that restates the code.
+2. **Static checks.** Lint rules, type checks, tests, and formal verification where a concurrency or state-machine bug would be costly.
+3. **Prose.** Comments, `AGENTS.md` lines, rules, only for what can't be enforced and needs judgment. One line that says why.
 
-Before writing prose, say why layers 1 and 2 can't hold it.
+Before writing prose, say why layers 1 and 2 can't hold it. A question for the user (see "Waiting on the user") is the same kind of last resort: ask only what no check can decide.
 
-**What a new check costs.** Every lint rule, script, generator and test of the tooling is code someone maintains and every run pays for. Before adding one, it must pass all three:
-- The mistake has happened at least three times, or once in a risky area (see `risky` below).
-- The check is small: a setting or an existing rule in a linter the project already uses, a type, or a short test helper. A custom rule that needs its own fixtures and tests, a generator, or a script over about 50 lines is not small.
-- It keeps `scripts/check` inside the test budget (see "Test budget").
+## The home
 
-If it fails any of them, the lesson is one line in `AGENTS.md` under "Rules code can't enforce". If it passes but the user hasn't asked for it, propose it; don't build it unasked. Fixing the code itself (a stronger type, a narrower interface) needs no such test: that's layer 1 and always preferred.
+A project is one repo or several that ship together. Its tracking files live in one place, the **home**, never copied into each repo:
 
-## Files in the user's repo
+- One repo: the home is the repo root.
+- Several repos: the home is the folder that holds them, or a small repo of its own beside them. A home that is a git repo keeps the history of every answer and status; prefer one.
+
+`AGENTS.md` in the home lists the repos and the places. Every command starts by finding the home: the nearest folder at or above the working directory that has `features.json`.
 
 | File | Purpose |
 |---|---|
-| `features.json` | The open work list: what's planned or in progress, never what's already built. Written by build, refine, plan, prototype, harden, grind and brownfield, always from the main session, and only with entries the user approved. |
-| `bugs.json` | Open defects someone saw or proved. Written by the main session (build, harden, grind, brownfield). observe proposes entries and writes them only after the user agrees. |
-| `README.md` | Its feature section is the record of what the app does: one line per capability, grouped by area. |
-| `PROGRESS.md` | Short handoff note: current state, what's in flight, dead ends, what's next. Under about 40 lines; overwrite stale content. |
-| `AGENTS.md` | The few working rules code and checks can't enforce. `CLAUDE.md` contains only `@AGENTS.md`. |
-| `scripts/start`, `scripts/restart`, `scripts/check` | Running and checking the app is code, not instructions. |
-| `scripts/check-trace`, `compose.observability.yaml` | Only when telemetry is on (see "Platform rules" and `shared/observability.md`). |
-| `.estack/` | Local run state (`timeline.jsonl`). Git-ignored, never committed. |
+| `features.json` | The work list: one entry per behavior. |
+| `bugs.json` | Broken behavior. |
+| `PROGRESS.md` | The handover note: what works, what's in flight, what's waiting on the user, what's running and installed where, dead ends, what's next. Under about 50 lines; overwrite stale content. |
+| `AGENTS.md` | The repos, the places, the user's standing approvals, and the few working rules code and checks can't enforce. `CLAUDE.md` contains only `@AGENTS.md`. |
+| `scripts/check` in each repo | Every check that repo has, as one command. Checking is code, not instructions. |
 
 Templates are in `shared/templates.md`.
+
+Only the main session writes the tracking files; subagents report back and the main session records. Write them when the fact becomes true, in the same step as the work, never saved up for the end of the session: a session can end without warning. If the home is a git repo, commit each change (`chore: status <ids>`), following that repo's `lands` rule.
+
+## Repos and places
+
+`AGENTS.md` names them once, and entries refer to them by name.
+
+- **Repos**: name, path from the home, what it is, its check command, and how changes land: `lands: pr` (a pull request the user or CI lets through) or `lands: main` (commits go straight to the main branch). Follow the repo's rule; never loosen one.
+- **Places**: where a behavior has to be shown to work. `tests` always exists and means the checks. The rest are real things: a device, an operating system, a browser, an account. Each says what it is, how a build gets there, and whether agents can reach it (`reach: agent`, or `reach: user` when only the user can run or judge it there).
 
 ## features.json
 
@@ -45,47 +50,36 @@ An array of entries:
 
 ```json
 {
-  "id": "voice-02",
-  "behavior": "Releasing the talk key plays the first audio of the reply within 2 s",
-  "depends_on": ["voice-01"],
+  "id": "pointer-01",
+  "behavior": "With a mouse attached, the pointer stays inside the session view and the tablet's dock never appears",
+  "repos": ["client"],
+  "depends_on": ["session-04"],
   "risky": false,
-  "kind": "feature",
-  "status": "not_started",
-  "branch": null,
-  "verify": null,
-  "pr": null
+  "status": "prototyped",
+  "branches": {"client": "proto/pointer-01"},
+  "verify": {"client": null},
+  "prove_on": ["tests", "tablet"],
+  "proven": {"tests": null, "tablet": null},
+  "hold": null,
+  "review": null
 }
 ```
 
 - `id`: area prefix and number. Stable, never reused.
-- `behavior`: one observable outcome someone could check, never a task, proved by one `verify` command. If it needs two verify commands, it's two entries.
-- `risky`: true if it touches auth, payments, migrations, data deletion, secrets, or anything the user named as risky. Risky PRs wait for the user's approval to merge.
-- `status`: `not_started` → `prototyped` (works on its `branch`, no tests) → `in_review` (hardened PR open). When its PR merges, the entry is removed from the file (see "Where the record lives"). Also `blocked`, with `blocked_reason`, set by the main session when a stop rule fires or the item needs something only the user can give.
-- `depends_on`: ids that must land first. A dependency is met when its id is no longer in the file.
-- `unblocks` (required when the behavior isn't something a user would notice): the ids of the user-visible entries this one makes possible. An entry no user would notice that unblocks nothing doesn't belong in the list.
-- `branch`: the branch holding the work, once there is one (`proto/<id>`, `feat/<id>`, or an existing branch adopted by brownfield). Always read it from here; never assume the name.
-- `kind` (optional): `feature` (the default when absent) or `refactor`. A refactor changes how code is built, not what it does. Its `behavior` is a structural end state a command can measure plus "the existing tests pass unchanged" (for example "0 imports of `legacyStore` outside `src/store/`, enforced by a lint rule, and the existing tests pass unchanged"), and its `verify` command fails before the refactor and passes after. Builders follow `skills/refactoring` for these entries, on the same `feat/<id>` branches, with commits named `refactor(<id>): ...`.
-- `effort` (optional): the builder's reasoning effort for this entry, `low`, `medium`, `high` or `xhigh`, overriding the builder line under "Models" in `AGENTS.md` (see "Models" below). refine and plan propose it.
-- `reference` (optional): a path to existing code that shows the behavior, such as a prototype folder. Builders port the behavior from it; they never copy its shortcuts.
-- `verify`: the exact command, runnable from the repo root, whose tests prove the behavior. Set by harden, except for `refactor` entries: their measuring command exists before any code, so refine or plan sets it when writing the entry. It must fit the test budget, and it never pins an exhaustive shared list (every channel, every route) that each later feature would have to edit.
+- `behavior`: one observable outcome someone could check, never a task.
+- `repos`: every repo the behavior needs a change in. A feature that spans repos is still one entry: its parts land together or not at all.
+- `risky`: true if it touches auth, pairing, keys or secrets, data deletion, payments, a wire format other versions must read, or anything the user named as risky. Risky work never lands without the user's yes.
+- `status`: `not_started` → `prototyped` (works on its branches, no tests) → `tests_pass` (hardened, checks pass, landed) → `proven` (shown to work in every place in `prove_on`). Also `blocked`, with `blocked_reason`.
+- `branches`: per repo, the branch holding the work, once there is one. Always read it from here; never assume a name.
+- `verify`: per repo, the exact command, runnable from that repo's root, whose tests prove the behavior. `null` means untested there.
+- `prove_on`: the places where it has to be shown to work. `["tests"]` when the checks can prove all of it.
+- `proven`: per place, the date it was shown there, or `null`. For `tests`, set by `/estack:check` or harden when `verify` passes. For a `reach: user` place, set only by the user's answer in `/estack:review`. For a `reach: agent` place, set by the session that ran it there, with what it ran in `PROGRESS.md`.
+- `hold` (optional): why the work must not land yet, in the user's words (for example "experiment, do not merge"). While it is set, nothing merges those branches, whatever the checks say. Only the user clears it.
+- `review`: see "Waiting on the user".
+- `reference` (optional): a path to existing code that shows the behavior. Port the behavior from it; never copy its shortcuts.
+- `inferred` (optional): true when adopt wrote the entry from reading the code and the user hasn't confirmed it.
 
-**One PR per entry.** Each PR builds exactly one entry, so one behavior. It can be as large as that behavior needs, including scaffolding that would otherwise be several PRs, as long as each part has tests and all of them pass. Size alone is never a reason to split: about 400 changed lines (not counting tests) is a guideline for reviewability, not a limit. Split only when an entry needs a second verify command.
-
-**Only the user adds work.** Agents propose entries (in a report, or in an approval table) and the main session writes the ones the user approves. Nothing an agent noticed, suspected or would like to tidy enters the list on its own.
-
-## Where the record lives
-
-The work list is not a ledger. A ledger of everything the app does needs a manual update on every change and goes stale. Each kind of fact lives where it has to stay true:
-
-| What | Where |
-|---|---|
-| What the app does, at a glance | The README's feature section: one line per capability, grouped by area, updated in the same PR as the feature |
-| Exactly how each behavior works | The tests, named as plain sentences about behavior |
-| What each screen looks like | The prototype, updated first when designing a new page |
-| How the parts fit together | The architecture document |
-| What's planned or broken | `features.json` and `bugs.json`, open entries only |
-
-When a feature PR merges, its entry is deleted; when a bug is fixed, its entry is deleted. The PR, the tests and the README line are the record.
+**"Tests pass" and "proven" are different claims.** Code that has never run in a place it has to work in is `tests_pass` at most, however many tests it has. Every report keeps the two apart: "tests pass, never run on Windows", never "done".
 
 ## bugs.json
 
@@ -94,126 +88,119 @@ When a feature PR merges, its entry is deleted; when a bug is fixed, its entry i
   "id": "bug-007",
   "title": "Reply audio cuts off after 30 s",
   "expected": "The whole reply plays",
-  "saw": "Audio stops at 30 s; log shows 'piper: pipe closed'",
+  "saw": "Audio stops at 30 s; log shows 'pipe closed'",
   "repro": "Ask a question with a long answer",
+  "repos": ["host"],
+  "place": "mac",
   "severity": "high",
   "found_by": "you",
   "status": "open",
+  "confirmed": true,
   "regression_test": null,
-  "branch": null,
-  "pr": null
+  "branches": {},
+  "review": null
 }
 ```
 
-- `severity`: `critical`, `high`, `medium`, `low`. A flaky test (passes and fails on the same code) is at least `high`: every run pays for it. Fix its cause; never skip or retry it into passing.
-- `found_by`: `you`, `log`, `observe`, `review`, `grind`, `harden`, `brownfield`.
-- `status`: `open` → `in_review`. When the fix merges, the entry is removed; its regression test is the record. Also `blocked`, as for features. An entry the user decides not to fix is removed too.
-- `flake` (flaky-test bugs only): `{"hits": [{"t": "<time>", "test": "<name>", "by": "<agent or CI>"}], "runs": <n>, "fails": <n>}`. Grind adds every hit agents report.
-- `regression_test`: the exact command that runs the test proving the fix. A bug's PR can't merge without one that failed before the fix and passes after it.
+- `severity`: `critical`, `high`, `medium`, `low`. A flaky test (passes and fails on the same code) is at least `high`. Fix its cause; never skip or retry it into passing.
+- `found_by`: `you`, `log`, `review`, `check`, `harden`, `adopt`.
+- `place`: where it was seen.
+- `status`: `open` → `fixed`. Also `blocked`. `wont_fix` and `shelved` only when the user says so; a shelved bug is never raised again unasked.
+- `confirmed`: `false` for a concern nobody has reproduced, with `prove_by`, the step that would prove it. Proving it sets `true` and a real severity; disproving it closes it as `wont_fix` with the evidence.
+- `regression_test`: the exact command that runs the test proving the fix. A bug can't be `fixed` without one that failed before the fix and passes after, unless no test can reach it (a feel, a real device): then it carries a `review`, and the user's answer closes it.
 
-Only defects someone saw or proved are bugs. A reviewer's unproven concern is not: it goes in the report under "Suggestions" with the step that would prove it, and becomes an entry only if the user asks.
+## Waiting on the user
+
+Some things no check can decide: how something feels or looks, whether it works in a place agents can't reach, a choice that is the user's. Those wait in one queue, which `/estack:review` shows and works through. The queue is never a second file: it is worked out from the entries, so it can't drift from them.
+
+| Kind | What's waiting | Where it's recorded |
+|---|---|---|
+| **Try** | The user uses it and says how it went | The entry's `review`, `kind: try`, `state: pending` |
+| **Decide** | A product or preference choice | A `blocked` entry whose `blocked_reason` is the question, with the choices in `options` |
+| **Approve** | Something only the user can allow: landing risky work, clearing a `hold`, an install or restart with no standing approval | The entry's `review`, `kind: approve`, `state: pending` |
+
+**Only what needs a person.** If a test, a screenshot comparison or a measurement can prove it, write that instead. A queue of forty items goes unread.
+
+An entry in `features.json` or `bugs.json` may carry a `review`:
+
+```json
+"review": {
+  "kind": "try",
+  "state": "pending",
+  "try": ["Start a session from the tablet", "Push the pointer against the bottom edge"],
+  "good": "The pointer stops at the edge and the tablet's own dock never appears",
+  "unsure": "The speed curve is a guess; scrolling while locked was never run",
+  "where": "tablet: build from proto/pointer-01, installed 2026-12-18",
+  "undo": "Install the build from main",
+  "asked": "<ISO time>",
+  "answer": null,
+  "answered": null
+}
+```
+
+- `state`: `wanted` (the entry will need the user's eyes; nothing is built yet, and only `good` is filled) → `pending` (built and waiting) → `passed` or `failed`.
+- `try`: the steps, written so the user can follow them cold, days later, without this conversation. For `kind: approve`, the one thing being asked, and what it would change.
+- `good`: what they should see if it works. One observable outcome, like `behavior`.
+- `unsure`: what was guessed or never run. Say it plainly; this is where the user should look hardest.
+- `where`: the place, and the branch or build that is there.
+- `undo`: how to put things back if it's wrong.
+- `answer`: the user's own words, never a summary and never an agent's opinion. `answered`: when.
+- `history` (optional): earlier rounds, each `{"asked", "answer", "answered", "state"}`, appended when a `failed` review is fixed and asked again.
+
+Rules:
+- **Write the note when the work is finished,** in the same step that records the work, while the details are known. A note written later is a guess.
+- **A review never replaces a check, and a check never replaces a review.** The checks set `proven.tests`; the user's `passed` sets `proven` for the place they tried it in.
+- **Agents never answer.** No agent sets `passed` or `failed`. An agent's own run of the steps is evidence for `unsure`, not an answer.
+- **`failed` becomes work.** For a `prototyped` entry, the answer is the next round of the prototype. For a landed entry, file a bug (`found_by: you`, `saw` in the user's words).
+- **A changed build asks again.** If what the user tried changes in a way that could change what they saw, move the old round to `history` and set `pending` with a fresh note.
+- **Waiting never stops the work.** Carry on with whatever doesn't depend on the answer.
 
 ## Work order
 
-When picking what's next (grind, harden with no argument):
-1. **Test health.** If `scripts/check` fails on `main`, runs over the test budget, or has a flaky test, fixing that comes before everything else, and nothing else merges until it's fixed (see "Test budget").
-2. Items `in_review` whose PR is open: get them merged (or ask the user, if risky) before starting anything new.
-3. `critical` and `high` bugs.
-4. `prototyped` features (hardening finished work beats starting new work).
-5. The next `not_started` entry whose `depends_on` are all met, in file order. Refactors and other entries no user would notice have no priority of their own: they sit in file order, just before the entry they unblock.
-6. `medium` and `low` bugs, between features.
+When picking what's next:
+1. `critical` and `high` bugs.
+2. `failed` reviews: the user already said what's wrong.
+3. `prototyped` features whose review `passed` (hardening finished work beats starting new work).
+4. The next `not_started` feature whose `depends_on` have all landed, in file order.
+5. `medium` and `low` bugs, between features.
 
-The user can always override the order.
-
-## Test budget
-
-A slow or flaky suite costs every run after it, so it's the first thing kept healthy.
-
-- `AGENTS.md` has a "Test budget" section with two numbers: the longest `scripts/check` may take (default 5 minutes) and the longest the e2e suite may take (default 10 minutes). CI fails a run that exceeds either (a `timeout-minutes` on the job, and a hard limit in the test runner).
-- A new e2e or timing-sensitive test is run several times in a row before its PR is opened (about 10 times, or as many as fit in two minutes). One failure means it isn't ready.
-- A check that can't fit the budget (a full visual comparison, a container suite) doesn't go in `scripts/check`. Ask the user whether it's worth having at all; if it is, it runs on demand or on a schedule, never on every PR.
-- When CI's e2e job fails, it uploads the test output and traces as an artifact, so one failed run is enough to diagnose a flake.
-
-## Models
-
-`AGENTS.md` has a "Models" section, one line per role, each a model (`opus`, `sonnet`, `haiku`, `fable`, or `inherit` for the main session's model) and an effort (`low`, `medium`, `high`, `xhigh`). When the section or a line is missing, use these defaults:
-
-| Role | Default | What it does |
-|---|---|---|
-| builder | `opus medium` | Builds one entry. An entry's `effort` overrides the effort here. |
-| reviewer | `opus medium` | Reviews a PR it didn't write |
-| tests | `opus medium` | The builder's subagent that writes tests from the interface |
-| pieces | `sonnet medium` | The builder's subagents that write code against an interface it already wrote |
-| research | `sonnet low` | The builder's read-only subagents that answer questions with file:line references |
-
-The main session (refine, plan, grind's bookkeeping) runs on whatever the user picked; skills don't change it.
-
-**Effort per entry.** refine and plan propose an `effort` for each entry, shown in the approval table: `low` for mechanical work (a codemod, renames, config, copy), nothing (the builder line's default) for most entries, `high` for `risky` entries or entries with open design questions. Use `xhigh` only when the user asks.
-
-**Step up after two failures.** When a builder fails the same check twice, grind restarts the item with effort one step higher. Review rounds don't trigger it: after two rounds the item goes to the user (see "Review by risk"). Past `xhigh`, it moves to the next stronger model (`haiku` → `sonnet` → `opus` → `fable`) at the same effort. The same applies to a builder's subagents: a piece that fails twice is done by the builder itself. Log each step up in the timeline (`step_up`, with the old and new model and effort), and say in the PR and the final report which model and effort built it.
-
-## Who writes shared files
-
-**Never push to `main`, for any reason.** Every change reaches `main` through a PR whose CI passes, whatever its size: a one-line status change, an `AGENTS.md` edit, setup files. Branch protection enforces it with `enforce_admins: true`, so the rule holds even when an agent forgets it. If a push to `main` is ever refused, open a PR; never ask for the protection to be loosened.
-
-Only the main session edits `features.json`, `bugs.json` and `PROGRESS.md`, and only through a **status PR**:
-1. Branch `chore/status-<YYYYMMDD-HHMM>` from `origin/main`, commit `chore: status <ids>`, push the branch and open a PR with the same title.
-2. Merge it with `gh pr merge --squash --delete-branch` once CI passes. A status PR changes only these files, so it needs no reviewer.
-
-**One status PR per command, at the end.** These files change only when the list itself changes: entries the user approved are added, entries whose PR merged are removed, an entry becomes `blocked` or `prototyped`. Don't record what GitHub already knows: an open PR on `feat/<id>` or `fix/<id>` means that item is in review, whatever the file says, and nothing is written when a PR opens. Each command (build, refine, plan, prototype, harden, doctor) makes at most one status PR, as its last step. A grind run makes one at the end of the run and one before stopping to ask the user anything, holding its changes in memory and in the local timeline until then. If `main` moved, `gh pr update-branch <n>` first.
-
-`.estack/timeline.jsonl` is local run state: git-ignored, written directly, never committed and never in a PR.
-
-The one exception is greenfield and brownfield, which create these files in their setup PR. Feature and bug branches contain only code, tests and the docs for that change, so parallel branches never conflict on these files. Builders (sessions or subagents) and reviewers report back; the grind session records.
+Skip anything with a `hold`, anything `blocked`, and anything shelved. The user can always override the order.
 
 ## Checking work
 
-- Only checks decide "done": `scripts/check`, the `verify` command, CI, and `scripts/check-trace` where telemetry is on. Never an agent's confidence.
-- Agents never check their own work. Builders never merge, CI checks every change, and a risky change is also reviewed by a fresh `reviewer` agent that didn't write it (see "Review by risk"). Branch protection makes CI required, so this holds even if a rule is ignored.
-- Running it counts, tests alone don't. Before calling a feature done, the path a user takes has been run for real at least once; say plainly which paths only ran against mocks.
+- Only checks and the user decide "done": `scripts/check`, the `verify` command, CI where a repo has it, and the user's answer in a place only they can reach. Never an agent's confidence.
+- Agents never check their own work. The session that wrote a change never reviews it; a fresh `reviewer` agent does, before it lands.
 - Tests use specific assertions and never ask a model whether output is good.
 - Never weaken, skip or delete a test to make it pass. If a test looks wrong, stop and ask.
-- If the same failure appears twice, write down the assumption every attempt shared and test it directly. Stop after about five attempts, record what was tried in `PROGRESS.md`, and ask.
+- If the same failure appears twice, write down the assumption every attempt shared and test it directly. Stop after about five attempts, record what was tried in `PROGRESS.md` under "Tried and failed", and ask.
+- Report what ran and what didn't. A check that couldn't run is said so, with why.
 
-## Review by risk
+## Landing work
 
-Review depth follows what a mistake would cost, not a single rule for every change.
+1. `scripts/check` and the entry's `verify` commands pass in every repo it touches, and the reviewer's verdict is clean.
+2. No `hold`. If the entry is `risky`, the user has said yes to this change, or a standing approval under "Approvals" covers it.
+3. Land it the way each repo's `lands` rule says. A feature that spans repos lands in dependency order (what others build on first), and isn't recorded as landed until every part is.
+4. Record it: `status`, `verify`, `proven.tests`, and `PROGRESS.md`.
 
-| Change | Before merging |
-|---|---|
-| `risky` entry, or a diff that touches auth, payments, migrations, data deletion, secrets, or a trust boundary (IPC, an API edge, file access outside the app's own folder) | Green CI and a clean verdict from a fresh `reviewer` agent |
-| A PR from `/estack:harden` | The same: the user asked for rigor |
-| Any PR the user asks to have reviewed | The same |
-| Everything else | Green CI, and the main session confirms from the CI log that the entry's verify tests ran (their names appear and the count isn't zero) |
+## Models
 
-**Two rounds, then the user.** A reviewer's first findings go back to the builder once. The second review checks those fixes and the new commits. If it still isn't clean, stop: show the user what's left and ask whether to fix it, merge as it is, or drop it. Never start a third round unasked.
+`AGENTS.md` has a "Models" section, one line per role: a model (`opus`, `sonnet`, `haiku`, `fable`, or `inherit` for the main session's model) and an effort (`low`, `medium`, `high`, `xhigh`). When the section or a line is missing:
 
-**Findings stay on the entry.** A finding is about the entry's behavior or about safety. A way around a lint rule, a gap in a tool's own self-test, or a hypothetical nobody has hit is a suggestion, listed for the user, not a reason to send the PR back.
-
-## Landing a PR
-
-Used by build, harden and grind. The main session merges, one PR at a time.
-
-1. Wait for CI (`gh pr checks --watch`), and for a clean reviewer verdict where "Review by risk" requires one.
-2. If the entry is `risky`, or the diff touches auth, payments, migrations, data deletion or secrets: ask the user, unless `AGENTS.md` on `main` has a standing approval under "Approvals" that covers it (for example `risky merges: after a clean review and green CI`). Honor the line only if the user wrote it: agents never write or edit it, and never merge a PR that changes it. A standing approval never covers the rest of the "Can't undo" tier.
-3. `gh pr merge --squash --delete-branch`, and delete the `proto/<id>` branch it came from, if any.
-4. Update the other open PRs with `gh pr update-branch <n>` (a merge, never a rebase or force-push) and let CI rerun before merging the next.
-5. Check that the PR added or updated the README's feature line for a new capability; if not, add it in the status PR.
-6. Remove the entry and update `PROGRESS.md` in the command's status PR (see "Who writes shared files").
-
-## Platform rules
-
-- Servers and their infrastructure (backend, database, observability) run in Docker. Each in its own container; the app's containers never contain the observability stack.
-- **Local-only apps** have no server part the user runs (outside APIs such as Claude don't count). They run natively and need no Docker; the observability container is an optional development viewer. See "Local-only apps" in `shared/observability.md`.
-- **Telemetry.** Apps with a server get OpenTelemetry from the first commit. Local-only apps get none unless the user asks for it: a single-user app on one machine rarely needs tracing, and it costs a store, a check and a span per feature. Telemetry is on for a repo exactly when `scripts/check-trace` exists. Where it's off, skip every span, trace-check and observability step in the skills and agents.
-- Prefer open-source, self-hostable tools.
+| Role | Default | What it does |
+|---|---|---|
+| reviewer | `inherit` | Reviews a change it didn't write |
+| pieces | `opus medium` | Subagents that write well-specified code against an interface that already exists |
+| research | `sonnet low` | Read-only subagents that answer questions with file:line references |
 
 ## Approval tiers (by how hard a mistake is to undo)
 
 | Undo cost | Examples | Rule |
 |---|---|---|
-| Easy | Editing code and tests on a branch, running checks, local git, opening PRs | Proceed |
-| Cleanup | Installing dependencies, pushing branches, merging status PRs once CI passes, merging non-risky PRs once CI passes, resource limits in compose files | Proceed, and report it |
-| Can't undo | Merging `risky` PRs (unless the user saved a standing approval under "Approvals" in `AGENTS.md`; see grind), deploys, production data, migrations outside local dev, sending messages, spending money, creating repos, changing repo settings, force-push, deleting branches others use | Ask the user first, every time |
+| Easy | Editing code and tests on a branch, running checks, local git, building | Proceed |
+| Cleanup | Installing dependencies, pushing branches, opening PRs, landing non-risky work once checks and review pass | Proceed, and report it |
+| Interrupts the user | Installing a build on a device, quitting or restarting an app the user may be using, changing a setting on their machine | Ask first, unless a standing approval under "Approvals" covers it. Either way say what was replaced, and record it under "Running and installed" in `PROGRESS.md` |
+| Can't undo | Landing `risky` work, clearing a `hold`, anything that breaks a pairing or deletes data, releases, sending messages, spending money, creating repos, changing repo settings, force-push | Ask the user first, every time |
 
-Never ask the user to paste a secret into chat. Secrets live in `.env` (git-ignored), the OS keychain, or GitHub Actions secrets.
+Standing approvals are lines the user wrote under "Approvals" in `AGENTS.md`. Agents read that section and never write or edit it. An approval covers what it says and nothing near it.
+
+Stop only the programs you started. Never ask the user to paste a secret into chat. Secrets live in the OS keychain or a git-ignored `.env`.

@@ -2,11 +2,12 @@
 name: prototype
 description: >
   This skill should be used when the user runs /estack:prototype with a feature id or
-  description, or says "prototype this", "spike this", "just make it work", or "quick and
-  dirty version". Builds the feature fast on a proto/<id> branch with no tests, to see it
-  working before hardening.
+  description, or says "prototype this", "spike this", "just make it work", "let's
+  experiment", "I want to see how it feels", or "quick and dirty version". Builds the feature
+  fast on a proto/<id> branch in each repo it touches, with no tests, to see it working
+  before hardening. Never merged.
 metadata:
-  version: "1.2.0"
+  version: "2.0.0"
 ---
 
 # eStack prototype
@@ -18,26 +19,33 @@ Shared files live in the plugin's `shared/` folder, two levels up from this skil
 ## 1. Pick
 
 - A feature id: use that entry.
-- A description: write it as one observable behavior, add it to `features.json` as `not_started` with every field from the schema (in a status PR, see "Who writes shared files" in `shared/conventions.md`), and use it.
+- A description: write it as one observable behavior and add it to `features.json` as `not_started` with every field from the schema, then use it.
 - Nothing: the next `not_started` feature in work order.
 
 ## 2. Build
 
-1. Branch `proto/<id>` from up-to-date `main`.
+1. In each repo the entry touches, branch `proto/<id>` from up-to-date main, or from the branch the user names (a prototype can sit on top of another). Record every branch in the entry's `branches`.
 2. Make the behavior work end to end, by the shortest honest path. No tests, no refactors outside the feature, no polish.
-3. Still follow the existing types and boundaries; don't add `any`, disabled lint rules or hard-coded secrets to go faster. Note each shortcut you take as a `// PROTO:` comment so harden can find them.
-4. If telemetry is on (the repo has `scripts/check-trace`), add a span for the feature's main action, so it shows up in `/estack:observe`.
-
-For a `kind: refactor` entry, the prototype is the tool, not the whole change: write the codemod or script (see `skills/refactoring`, one level up from this skill's directory), run it on one module, and show the diff and that module's tests passing. Skip the span; a refactor adds no new action.
+3. Still follow the existing types and boundaries; don't weaken a check, disable a lint rule, hard-code a secret or loosen a safety rule in `AGENTS.md` to go faster. Note each shortcut you take as a `// PROTO:` comment so harden can find them.
+4. Anything risky the prototype switches on (a private API, a new permission, a changed wire format) sits behind a setting that is off by default.
+5. If the user said the work must not merge, set `hold` in their words.
 
 ## 3. Show it working
 
-Run `scripts/start` (or `scripts/restart`), then do the behavior for real: call the endpoint, click through the UI (screenshot it), or run the action. Show the user what happened. If it doesn't work yet, keep going; if it's still stuck after about five attempts, stop and say what's blocking it.
+Build it, and run it where you can reach: a command, a simulator, a browser, the machine you are on. Getting it to a place that interrupts the user (installing on a device, restarting an app they use) follows "Approval tiers" in `shared/conventions.md`: ask unless a standing approval covers it, say what it replaces, and record it under "Running and installed".
+
+If it doesn't work yet, keep going; if it's still stuck after about five attempts, stop and say what's blocking it.
 
 ## 4. Record
 
-Commit on the branch (`proto(<id>): <behavior>`) and push it. Set the entry's `status: prototyped` and `branch: proto/<id>` in a status PR. Never merge or open a PR from a prototype branch; harden builds `feat/<id>` from it.
+Commit on the branches (`proto(<id>): <behavior>`) and push them. Never merge a prototype branch or open a pull request from one; harden builds `feat/<id>` from it.
+
+Set `status: prototyped`. A prototype nearly always exists to be judged by a person, so write its `review` now (`kind: try`, `state: pending`): the steps, what good looks like, what you guessed or never ran, where it is, and how to put the normal build back. Then update `PROGRESS.md`.
+
+## 5. Next rounds
+
+When the user says how it went, record their words in `answer` first, move the round to `history`, then make the change and ask again with a fresh note. "Works, but too fast" is `failed` with that answer, and the next round is the fix.
 
 ## Finish
 
-Tell the user: what works, what it looked like, the shortcuts taken (the `PROTO:` list), and next: `/estack:harden proto/<id>` when they're happy with it.
+Tell the user: what works, what to try and where, the shortcuts taken (the `PROTO:` list), what is running or installed that isn't the normal build and how to undo it, and next: `/estack:harden <id>` when they're happy with it.

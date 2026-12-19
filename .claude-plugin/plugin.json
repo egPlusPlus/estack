@@ -1,20 +1,20 @@
 {
   "name": "estack",
-  "version": "3.0.0",
-  "description": "eStack: build the whole app in one pass from a checked design, run it for real, then harden what's risky and let agents grind through the short list that's left. CI checks every change, risky ones are reviewed by an agent that didn't write them, and nothing becomes work without your yes.",
+  "version": "4.0.0",
+  "description": "eStack: track a project's features, bugs and progress in files so any session can pick it up. Works across several repos and real devices, keeps \"tests pass\" apart from \"proven\", and queues what only you can judge for your review.",
   "author": {
     "name": "Eddie"
   },
   "license": "MIT",
   "keywords": [
-    "one-pass-build",
+    "handover",
+    "features",
+    "bugs",
+    "progress",
     "prototyping",
     "hardening",
-    "tdd",
-    "subagents",
+    "human-review",
     "code-review",
-    "opentelemetry",
-    "grafana",
-    "docker"
+    "multi-repo"
   ]
 }

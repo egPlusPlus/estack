@@ -4,13 +4,13 @@
     "name": "Eddie"
   },
   "metadata": {
-    "description": "eStack: build, harden and grind through software projects with Claude."
+    "description": "eStack: handover, tracking and human review for software projects built with Claude."
   },
   "plugins": [
     {
       "name": "estack",
       "source": "./",
-      "description": "Build the whole app in one pass, run it for real, harden what's risky, and let agents grind through the rest, with every change checked by something other than its author."
+      "description": "Track features, bugs and progress in files any session can pick up; prototype, harden, and queue what only you can judge."
     }
   ]
 }
