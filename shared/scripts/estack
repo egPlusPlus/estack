@@ -4,6 +4,7 @@
   scripts/estack files [--drop-stale]       check requirements.json, tasks.json and bugs.json
   scripts/estack map [--write]              print the feature map, or write FEATURES.md
   scripts/estack violations [id ...]        confirm each violation patch is caught by a named check
+            [--jobs N] [--fresh]          (several at once, in warm copies kept between runs)
 
 Copied into the home by /estack:adopt. Needs python3 and git, nothing else.
 The rules it enforces are in the plugin's shared/conventions.md.
@@ -297,6 +298,8 @@ def check_files(home):
                 err("%s: a measurement needs a limit" % ew)
             if not e.get("run"):
                 err("%s: missing run, the exact command from the repo's root" % ew)
+            if "alone" in e and not isinstance(e["alone"], bool):
+                err("%s: alone is %s, expected true or false" % (ew, json.dumps(e["alone"])))
             if e.get("repo") not in home.repos:
                 err("%s: repo %s is not in AGENTS.md" % (ew, json.dumps(e.get("repo"))))
                 continue
@@ -604,6 +607,13 @@ def cmd_map(home, args):
 
 
 # ---------- violations ----------
+#
+# Each patch is tried in a copy of its repo (a "lane"), never in the repo's own folder. Lanes are kept
+# between runs in the estack cache folder, so their builds stay warm and each patch costs an incremental
+# build; several lanes run at once (--jobs). A check marked `"alone": true` in enforced_by is timing-
+# sensitive: it runs only with nothing else running, after the parallel part. Every check still runs in
+# the requirement's order and the first one that fails is the killer, so the kills, survivors and broken
+# patches are the ones a one-at-a-time run (--jobs 1 --fresh) gives.
 
 def run_check(cmd, cwd, timeout):
     """Returns (passed, last lines of output)."""
@@ -624,7 +634,87 @@ def patch_repo(path, req):
     return repos[0] if len(repos) == 1 else None
 
 
+def default_jobs():
+    return max(1, min(6, (os.cpu_count() or 2) // 2))
+
+
+def cache_root():
+    if os.environ.get("ESTACK_CACHE"):
+        return os.environ["ESTACK_CACHE"]
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Caches/estack")
+    return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "estack")
+
+
+class Lane:
+    """One throwaway copy of one repo, at the commit checked out in the repo's folder."""
+
+    def __init__(self, path, src, sha, copy, keep):
+        self.path, self.src, self.sha, self.copy, self.keep = path, src, sha, copy, keep
+        self.lock = None
+
+    def take(self):
+        """Locks the lane for this run; False when another run holds it."""
+        if not self.keep:
+            return True
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        try:
+            import fcntl
+        except ImportError:  # no flock here (Windows): two runs at once on one home would share lanes
+            self.lock = None
+            return True
+        f = open(self.path + ".lock", "w")
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            return False
+        self.lock = f
+        return True
+
+    def prepare(self):
+        """Makes the lane hold exactly the commit, keeping ignored files (build output). Returns an error or None."""
+        if self.copy:
+            shutil.rmtree(self.path, ignore_errors=True)
+            shutil.copytree(self.src, self.path, symlinks=True)
+            return None
+        if not os.path.isdir(os.path.join(self.path, ".git")):
+            shutil.rmtree(self.path, ignore_errors=True)
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            common = git(self.src, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+            r = git(os.path.dirname(self.path) or ".", "clone", "--quiet", "--shared", "--no-checkout",
+                    common or self.src, self.path)
+            if r.returncode != 0:
+                return r.stderr.strip()
+        return self.reset()
+
+    def reset(self):
+        if self.copy:
+            return self.prepare()
+        r = git(self.path, "checkout", "--quiet", "--detach", "--force", self.sha)
+        if r.returncode != 0:  # the object is not reachable from this lane any more: start it again
+            shutil.rmtree(self.path, ignore_errors=True)
+            if os.path.isdir(self.path):
+                return "could not remove %s" % self.path
+            return self.prepare()
+        git(self.path, "clean", "-fdq")
+        if git(self.path, "status", "--porcelain").stdout.strip():
+            return "%s still differs from %s after a reset" % (self.path, self.sha[:12])
+        return None
+
+    def release(self):
+        if not self.keep:
+            shutil.rmtree(self.path, ignore_errors=True)
+        if self.lock:
+            self.lock.close()
+            self.lock = None
+
+
 def cmd_violations(home, args):
+    import hashlib
+    import threading
+    import time
+
     vdir = os.path.join(home.path, "violations")
     wanted = []
     for r in home.reqs:
@@ -645,99 +735,236 @@ def cmd_violations(home, args):
     if not wanted:
         print("violations: nothing to run")
         return 0
+    started = time.time()
+    jobs = max(1, args.jobs or default_jobs())
 
+    # Every patch, in the order a one-at-a-time run takes them. An item's result is a list of lines,
+    # its kind (killed, survived, broken) and, while it runs, which of its checks failed first.
+    items = []
+    for req, patches in wanted:
+        checks = [e for e in req.get("enforced_by") or []
+                  if isinstance(e, dict) and e.get("level") in ("test", "measurement") and e.get("run")]
+        for patch in patches:
+            rel = os.path.relpath(patch, home.path)
+            repo = patch_repo(patch, req)
+            it = {"req": req, "patch": patch, "rel": rel, "repo": repo, "kind": None, "lines": [],
+                  "fail": None, "tail": ""}
+            items.append(it)
+            mine = [e for e in checks if e.get("repo") == repo]
+            it["checks"] = mine
+            if not repo or repo not in home.repos:
+                it["lines"].append("BROKEN: %s: can't tell which repo it is for; make its first line '# repo: <name>'" % rel)
+                it["kind"] = "broken"
+            elif not mine:
+                it["lines"].append("BROKEN: %s: %s names no test or measurement in %s to catch it" % (rel, req["id"], repo))
+                it["kind"] = "broken"
+            elif not home.repo_dir(repo):
+                it["lines"].append("BROKEN: %s: could not make a throwaway copy of %s" % (rel, repo))
+                it["kind"] = "broken"
+
+    # The lanes: per worker, one per repo, made when first needed.
+    repos = sorted({it["repo"] for it in items if it["kind"] is None})
+    keep = not args.fresh and not args.copy
     tmp = tempfile.mkdtemp(prefix="estack-violations-")
-    copies, baseline = {}, {}
+    bases = {}
+    if keep:
+        try:
+            os.makedirs(os.path.join(cache_root(), "violations"), exist_ok=True)
+        except OSError as ex:
+            print("NOTE: no warm copies: %s (%s); using fresh ones" % (os.path.join(cache_root(), "violations"), ex))
+            keep = False
+    for repo in repos:
+        src = home.repo_dir(repo)
+        if keep:
+            key = hashlib.sha1(os.path.realpath(src).encode()).hexdigest()[:10]
+            bases[repo] = os.path.join(cache_root(), "violations", "%s-%s" % (repo, key))
+        else:
+            bases[repo] = os.path.join(tmp, repo)
+    shas = {repo: git(home.repo_dir(repo), "rev-parse", "HEAD").stdout.strip() for repo in repos}
+    lanes, lanes_lock, next_index = {}, threading.Lock(), {}
+
+    def lane_for(worker, repo):
+        """The worker's lane for the repo, ready at the commit; or an error string."""
+        key = (worker, repo)
+        if key in lanes:
+            return lanes[key]
+        with lanes_lock:
+            while True:
+                n = next_index.get(repo, 0)
+                next_index[repo] = n + 1
+                lane = Lane(os.path.join(bases[repo], "lane-%d" % n), home.repo_dir(repo), shas[repo], args.copy, keep)
+                if lane.take():
+                    break
+                if n > 64:
+                    lanes[key] = "every warm copy of %s is held by another run" % repo
+                    return lanes[key]
+        e = lane.prepare()
+        lanes[key] = lane if e is None else (lane.release() or e)
+        return lanes[key]
+
+    # Worker i always uses lane i of each repo, whatever the phase, so its builds stay warm.
+    # Whatever runs with nothing else running uses worker 0's lanes.
+    def parallel(fn, todo, width):
+        todo = list(todo)
+        if not todo:
+            return
+        width = min(width, len(todo))
+        queue, qlock, errors = list(reversed(todo)), threading.Lock(), []
+
+        def work(i):
+            while True:
+                with qlock:
+                    if not queue:
+                        return
+                    t = queue.pop()
+                try:
+                    fn(t, i)
+                except Exception as ex:  # noqa: BLE001 - reported after the threads stop
+                    errors.append(ex)
+                    return
+
+        threads = [threading.Thread(target=work, args=(i,)) for i in range(width)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if errors:
+            raise errors[0]
+
+    # In-order printing: an item is printed once it and every item before it are done.
+    printed = {"n": 0}
+    print_lock = threading.Lock()
     counts = {"killed": 0, "survived": 0, "broken": 0}
 
-    def copy_of(repo):
-        if repo not in copies:
-            src = home.repo_dir(repo)
-            if not src:
-                copies[repo] = None
-            elif args.copy:
-                dst = os.path.join(tmp, repo)
-                shutil.copytree(src, dst, symlinks=True)
-                copies[repo] = dst
-            else:
-                dst = os.path.join(tmp, repo)
-                r = git(src, "worktree", "add", "--detach", dst, "HEAD")
-                copies[repo] = dst if r.returncode == 0 else None
-                if r.returncode != 0:
-                    print(r.stderr.strip())
-        return copies[repo]
+    def flush():
+        with print_lock:
+            while printed["n"] < len(items) and items[printed["n"]]["kind"]:
+                it = items[printed["n"]]
+                for line in it["lines"]:
+                    print(line, flush=True)
+                counts[it["kind"]] += 1
+                printed["n"] += 1
 
-    def drop_copy(repo):
-        dst = copies.pop(repo, None)
-        if dst and not args.copy:
-            git(home.repo_dir(repo), "worktree", "remove", "--force", dst)
-        if dst:
-            shutil.rmtree(dst, ignore_errors=True)
-        for key in [k for k in baseline if k[0] == repo]:
-            del baseline[key]
+    def alone(e):
+        return e.get("alone") is True
 
     try:
-        for req, patches in wanted:
-            checks = [e for e in req.get("enforced_by") or []
-                      if isinstance(e, dict) and e.get("level") in ("test", "measurement") and e.get("run")]
-            for patch in patches:
-                rel = os.path.relpath(patch, home.path)
-                repo = patch_repo(patch, req)
-                mine = [e for e in checks if e.get("repo") == repo]
-                if not repo or repo not in home.repos:
-                    print("BROKEN: %s: can't tell which repo it is for; make its first line '# repo: <name>'" % rel)
-                    counts["broken"] += 1
-                    continue
-                if not mine:
-                    print("BROKEN: %s: %s names no test or measurement in %s to catch it" % (rel, req["id"], repo))
-                    counts["broken"] += 1
-                    continue
-                cwd = copy_of(repo)
-                if not cwd:
-                    print("BROKEN: %s: could not make a throwaway copy of %s" % (rel, repo))
-                    counts["broken"] += 1
-                    continue
-                ok = True
-                for e in mine:
-                    key = (repo, e["run"])
-                    if key not in baseline:
-                        baseline[key] = run_check(e["run"], cwd, args.timeout)
-                    if not baseline[key][0]:
-                        print("BROKEN: %s: `%s` fails on the real code, so it proves nothing here\n%s"
-                              % (rel, e["run"], baseline[key][1]))
-                        ok = False
-                if not ok:
-                    counts["broken"] += 1
-                    continue
-                a = git(cwd, "apply", "--whitespace=nowarn", patch)
-                if a.returncode != 0:
-                    print("BROKEN: %s does not apply any more; write it again from the requirement\n%s"
-                          % (rel, a.stderr.strip()))
-                    counts["broken"] += 1
-                    continue
-                try:
-                    killer = None
-                    for e in mine:
-                        passed, tail = run_check(e["run"], cwd, args.timeout)
-                        if not passed:
-                            killer = "`%s`" % e["run"] + (" (it %s, which is not the same as catching it)" % tail
-                                                          if tail.startswith("timed out") else "")
-                            break
-                finally:
-                    if git(cwd, "apply", "-R", "--whitespace=nowarn", patch).returncode != 0:
-                        drop_copy(repo)  # the run changed the patched files: start the next patch from a fresh copy
-                if killer:
-                    print("KILLED: %s by %s" % (rel, killer))
-                    counts["killed"] += 1
-                else:
-                    print("SURVIVED: %s: every named check of %s still passes with it applied" % (rel, req["id"]))
-                    counts["survived"] += 1
+        if repos:
+            print("violations: %d patches, %d at a time, in %s copies of %s%s" % (
+                sum(1 for it in items if it["kind"] is None), jobs, "warm" if keep else "fresh",
+                ", ".join(repos), (" (kept in %s)" % os.path.join(cache_root(), "violations")) if keep else ""),
+                flush=True)
+
+        # 1. Each named check on the real code: in parallel, then the alone ones with nothing else running.
+        baseline = {}
+        keys = []
+        for it in items:
+            if it["kind"] is None:
+                for e in it["checks"]:
+                    k = (it["repo"], e["run"])
+                    if k not in keys:
+                        keys.append(k)
+        alone_runs = {(it["repo"], e["run"]) for it in items if it["kind"] is None for e in it["checks"] if alone(e)}
+
+        def run_baseline(k, w=0):
+            lane = lane_for(w, k[0])
+            baseline[k] = (None, lane) if isinstance(lane, str) else run_check(k[1], lane.path, args.timeout)
+
+        parallel(run_baseline, [k for k in keys if k not in alone_runs], jobs)
+        for k in keys:
+            if k in alone_runs:
+                run_baseline(k)
+
+        for it in items:
+            if it["kind"] is None:
+                bad = [e for e in it["checks"] if not baseline[(it["repo"], e["run"])][0]]
+                nocopy = [baseline[(it["repo"], e["run"])][1] for e in bad if baseline[(it["repo"], e["run"])][0] is None]
+                if nocopy:
+                    it["lines"].append("BROKEN: %s: could not make a throwaway copy of %s: %s" % (it["rel"], it["repo"], nocopy[0]))
+                    bad = []
+                    it["kind"] = "broken"
+                for e in bad:
+                    it["lines"].append("BROKEN: %s: `%s` fails on the real code, so it proves nothing here\n%s"
+                                       % (it["rel"], e["run"], baseline[(it["repo"], e["run"])][1]))
+                if bad:
+                    it["kind"] = "broken"
+        flush()
+
+        def try_patch(it, which, w=0):
+            """Applies the patch in this worker's lane and runs the checks `which` picks, in order, up to
+            the first failure. Records the failing check's index in it['fail']."""
+            lane = lane_for(w, it["repo"])
+            if isinstance(lane, str):
+                it["lines"].append("BROKEN: %s: could not make a throwaway copy of %s: %s" % (it["rel"], it["repo"], lane))
+                it["kind"] = "broken"
+                return
+            a = git(lane.path, "apply", "--whitespace=nowarn", it["patch"])
+            if a.returncode != 0:
+                it["lines"].append("BROKEN: %s does not apply any more; write it again from the requirement\n%s"
+                                   % (it["rel"], a.stderr.strip()))
+                it["kind"] = "broken"
+                return
+            try:
+                for i, e in enumerate(it["checks"]):
+                    if it["fail"] is not None and i >= it["fail"]:
+                        break
+                    if not which(e):
+                        continue
+                    passed, tail = run_check(e["run"], lane.path, args.timeout)
+                    if not passed:
+                        it["fail"], it["tail"] = i, tail
+                        break
+            finally:
+                if git(lane.path, "apply", "-R", "--whitespace=nowarn", it["patch"]).returncode != 0 \
+                        or git(lane.path, "status", "--porcelain").stdout.strip():
+                    err = lane.reset()  # the run changed the patched files: put the lane back
+                    if err:
+                        lanes[(w, it["repo"])] = err
+
+        def settle(it):
+            if it["kind"]:
+                return
+            if it["fail"] is None:
+                it["lines"].append("SURVIVED: %s: every named check of %s still passes with it applied"
+                                   % (it["rel"], it["req"]["id"]))
+                it["kind"] = "survived"
+            else:
+                e, tail = it["checks"][it["fail"]], it["tail"]
+                it["lines"].append("KILLED: %s by `%s`" % (it["rel"], e["run"]) +
+                                   (" (it %s, which is not the same as catching it)" % tail
+                                    if tail.startswith("timed out") else ""))
+                it["kind"] = "killed"
+
+        def needs_alone(it):
+            stop = it["fail"] if it["fail"] is not None else len(it["checks"])
+            return any(alone(e) for e in it["checks"][:stop])
+
+        # 2. Every patch against its checks that may run alongside others.
+        def phase_two(it, w):
+            try_patch(it, lambda e: not alone(e), w)
+            if not needs_alone(it):
+                settle(it)
+            flush()
+
+        parallel(phase_two, [it for it in items if it["kind"] is None], jobs)
+
+        # 3. The alone checks, one patch at a time, for the patches whose result they can still change:
+        #    only checks that come before the first failure so far, so the killer is the one a
+        #    one-at-a-time run names.
+        for it in items:
+            if it["kind"] is None:
+                try_patch(it, alone)
+                settle(it)
+                flush()
     finally:
-        for repo in list(copies):
-            drop_copy(repo)
+        for lane in lanes.values():
+            if isinstance(lane, Lane):
+                lane.release()
         shutil.rmtree(tmp, ignore_errors=True)
 
-    print("violations: %(killed)d killed, %(survived)d survived, %(broken)d broken" % counts)
+    flush()
+    print("violations: %(killed)d killed, %(survived)d survived, %(broken)d broken" % counts +
+          " (%d s)" % round(time.time() - started))
     return 1 if counts["survived"] or counts["broken"] else 0
 
 
@@ -759,6 +986,12 @@ def main():
     v.add_argument("--copy", action="store_true",
                    help="copy the whole working folder instead of a git worktree (for checks that need untracked files)")
     v.add_argument("--timeout", type=int, default=600, help="seconds allowed per check run (default 600)")
+    v.add_argument("--jobs", type=int, default=0,
+                   help="patches tried at once, each in its own copy (default: half the cores, at most 6; "
+                        "1 tries them one at a time)")
+    v.add_argument("--fresh", action="store_true",
+                   help="use new copies made for this run and thrown away after it, instead of the warm ones "
+                        "kept in the estack cache folder")
     args = ap.parse_args()
 
     home_path = os.path.abspath(args.home) if args.home else find_home(os.getcwd())
