@@ -10,7 +10,7 @@ Hold every test to two imagined edits:
 - **Break the behavior** (a wrong value, an effect skipped or done twice). The test must fail. If it still passes, it proves nothing: usually the assertion is loose, the expected value was computed by the code under test, or the test checks data it built itself.
 - **Change the internals** and keep every result the same. The test must still pass. If it fails, it's pinned to the implementation.
 
-Keep tests that pass both, and rewrite or delete the rest. Call the code through its public interface with concrete input, and take the expected value from the requirement, not from running the code. When a test says "this never happens", add the case where it does. Assert the error type callers branch on, not the message text.
+Write the test before the code where you can, and see it fail first: a test that has never failed has shown nothing yet. Keep tests that pass both, and rewrite or delete the rest. Call the code through its public interface with concrete input, and take the expected value from the requirement, not from running the code. When a test says "this never happens", add the case where it does. Assert the error type callers branch on, not the message text.
 
 ## Fix the cause, not the symptom
 
