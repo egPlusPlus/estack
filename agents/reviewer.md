@@ -20,6 +20,8 @@ You receive the task; the requirements it serves (statement, options, `enforced_
 
 You review against (a) the requirements the task serves and any other requirement whose `code` patterns the diff touches, and (b) every guarantee that applies to those. For each guarantee, say whether it held, is broken (demonstrated), or you could not tell.
 
+**If the brief says "violations only"**, the tests are not written yet: do the next paragraph's first part (write the violations and save the patches), skip running them, and stop. Report each patch path with one line saying what it breaks, in words someone could write a test from without reading your patch.
+
 **First, before reading any test: write violations.** For each requirement the change serves, write 2 to 5 from the statement's wording and the non-test code: the smallest change that makes the statement false (an option that does nothing, a limit off by one, a check skipped, a value from the wrong source), one per option where there are options. Make each in the throwaway worktree and save its `git diff` from the repo's root as `<scratch>/violations/<requirement id>/<what-it-breaks>.patch`, with first line `# repo: <name>` when the requirement spans repos. Then run the requirement's named checks (each `run` in `enforced_by`) against each one, one patch at a time. A violation that no check fails on is a proven problem, a hollow test: report it with the patch path. Report every patch path; the main session files them in the home.
 
 Then run each repo's `scripts/check` and the named checks yourself unless the brief shows CI already ran them on this exact commit. Then spend your time on what only you do: trying to break the change.
@@ -34,6 +36,8 @@ Then run each repo's `scripts/check` and the named checks yourself unless the br
 8. **Right layer**: a problem handled with a comment or `AGENTS.md` line that a type, invariant, lint rule or test could have prevented. Leftover `PROTO:` comments.
 9. **Hidden bugs**: a retry, a swallowed error, a clamped value, a fallback default, or a guard added where a problem surfaced. Ask whether the state it handles should exist at all. If it shouldn't, demonstrate it by producing that state and report where it comes from.
 10. **Places you can't reach**: say which places in each requirement's `prove_on` you could not run in. Never report a pass for them. If the task has no `review` and part of the requirement can only be judged there, that is a finding.
+
+**When violations were written first.** If the brief lists violations from a "violations only" pass, run those before writing new ones. Write again, from its one-line description, any that no longer applies because the code moved. Add new ones only for what they miss.
 
 **Re-reviews are narrow.** If you're given earlier findings, rerun the demonstration that proved each one and confirm it's fixed, rerun the violations that survived, then review only the commits added since. Do a full review again only if those commits rewrite roughly a third or more of the change.
 

@@ -5,8 +5,9 @@ description: >
   task id, requirement id or bug id, or says "harden this", "make this production ready",
   "add tests for this requirement", "turn the experiment into a real feature", or "fix
   bug-007 properly". Works from the requirement's statement and options and the guarantees
-  that apply, then strengthens the change in order: code (types, invariants, boundaries),
-  then static checks (tests recorded in enforced_by, lint rules), then minimal prose. Ends
+  that apply, writes the tests first and sees them fail, then strengthens the change in
+  order: code (types, invariants, boundaries), then static checks (tests recorded in
+  enforced_by, lint rules), then minimal prose. Ends
   with a review by a different agent, whose violation patches must all be caught, before
   anything lands.
 metadata:
@@ -40,10 +41,21 @@ Work on `feat/<task id>` (or `fix/<task id>`) in each repo the task touches, cre
 
 Show the user the inventory in a few lines before changing anything.
 
-## 3. Strengthen and check
+## 3. Tests first
+
+Write the tests before the code they hold, so they say what the requirement says and not what the code happens to do. A test written after the code tends to pass for the code's reasons; the review then spends its rounds finding the difference.
+
+1. **For a `security` requirement, the reviewer goes first.** Start a `reviewer` agent with a "violations only" brief: the requirements, the code as it stands, a scratch folder. It writes its violations from the wording and reports each with one line saying what it breaks. File the patches in `violations/<requirement id>/` unchanged. These are what the tests must catch. Do the same for any other requirement when the user asks. A patch made against code this task is about to move will stop applying; keep its one-line description as the thing to catch, and the reviewer writes it again in step 5.
+2. **Write the tests from the statement, the options and the invariants in the inventory.** Take every expected value from the requirement. Do not read the implementation to choose one. Where the logic has no interface a test can call yet (a prototype's rules inside a view), write the interface first with a body that is plainly wrong: it returns the wrong value or does nothing.
+3. **See each test fail, for the right reason.** Run it against the stub, or for landed code against a scratch change that breaks the requirement. A compile error or a crash in setup is not a failing test. Record nothing in `enforced_by` yet.
+4. **Then make them pass** in step 4, by moving the prototype's logic behind the interface or writing the code. Do not change a test to make it pass. If the accepted prototype does something the requirement's wording does not say, stop and ask which is right, and record the answer on the requirement in the user's words.
+
+A bug fix already works this way (the failing test in "Scope"). What only a place can show has no test to write first: plan its `review` instead. A lint or source rule is written with the code it guards.
+
+## 4. Strengthen and check
 
 - Fix each problem at the highest layer that holds it: code first (validated types at boundaries, invariants, invalid states unrepresentable, narrow interfaces), then static checks (tests that fail without the change, property tests for the invariants, a lint rule for any mistake pattern), then prose only for what neither can hold, saying why.
-- Write tests from the requirement's wording, and take expected values from it, not from what the code happens to return. Specific assertions. Confirm each new test fails without the change.
+- The tests from step 3 now pass, unchanged. A test added in this step (a case the code turned up, a property test) is still written from the requirement's wording, with specific assertions, and seen to fail without the change.
 - Record each new test in the requirement's `enforced_by` as it is written: `level: test` with `repo`, `path`, `name` and `run`; for a numeric guarantee, a `measurement` with its `limit`. Moving a requirement up the levels is the point (see "Enforcement").
 - Remove every `PROTO:` comment by fixing what it marks.
 - Across repos, work in dependency order, and keep each repo building against the others' branches at every step.
@@ -51,17 +63,17 @@ Show the user the inventory in a few lines before changing anything.
 - Never weaken, skip or delete a test. If one looks wrong, stop and ask.
 - Formal verification (TLA+, a model checker) only for concurrency or state protocols where a bug would be costly, and only after the user agrees.
 
-Before step 4, the full `scripts/check` and the named checks of every requirement the task serves must pass in every repo it touches, and `scripts/estack files` must pass. Say what couldn't run and why.
+Before step 5, the full `scripts/check` and the named checks of every requirement the task serves must pass in every repo it touches, and `scripts/estack files` must pass. Say what couldn't run and why.
 
-## 4. Review
+## 5. Review
 
 1. Commit `feat(<task id>): <title>` or `fix(<task id>): <title>` in each repo and push the branches. Where a repo lands by pull request, open one with the change description from the template.
 2. Start a `reviewer` agent on the reviewer line's model and effort (see "Models" in `shared/conventions.md`). Give it the task, the requirements it serves (statement, options, enforced_by), the guarantees that apply, the bug's fields for a fix, per repo the path, branch and base, and a scratch folder. Never review your own change.
-3. The reviewer writes violations from the requirements' wording before reading the tests, and reports their paths. Copy each patch as it is to `violations/<requirement id>/` in the home. Never write or edit a violation yourself: one from the test's author only breaks what the test already checks.
+3. The reviewer writes violations from the requirements' wording before reading the tests, and reports their paths. Tell it which were written first in step 3, so it rewrites the ones that no longer apply and adds only what they miss. Copy each patch as it is to `violations/<requirement id>/` in the home. Never write or edit a violation yourself: one from the test's author only breaks what the test already checks.
 4. Run `scripts/estack violations <requirement ids>`. It tests what is checked out in each repo's folder, so the `feat/<task id>` or `fix/<task id>` branch must be checked out there when it runs. A survivor means the test is hollow: fix the test, never the patch, and review again. A `BROKEN` patch goes back to the reviewer to write again from the requirement.
 5. Fix what the reviewer proves, push, and review again until it's clean. If you and the reviewer disagree twice on the same point, ask the user. File its unproven concerns as low, unconfirmed bugs.
 
-## 5. Land and record
+## 6. Land and record
 
 Follow "Landing work" in `shared/conventions.md`. Then:
 - The task `done`, and a bug `fixed` with its `regression_test`.
