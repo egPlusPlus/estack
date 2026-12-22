@@ -308,6 +308,11 @@ def check_files(home):
             if "inputs" in e and not (isinstance(e["inputs"], list) and e["inputs"]
                                       and all(isinstance(x, str) and x for x in e["inputs"])):
                 err("%s: inputs is %s, expected a list of path patterns" % (ew, json.dumps(e["inputs"])[:80]))
+            elif "inputs" in e:
+                for x in e["inputs"]:
+                    if re.search(r"[\[\]\\{}]", x) or x.startswith(("/", "./", "../", ":")):
+                        err("%s: inputs pattern %s is not one this script can match (use plain paths from the "
+                            "repo's root with *, ? and **)" % (ew, json.dumps(x)))
             if e.get("repo") not in home.repos:
                 err("%s: repo %s is not in AGENTS.md" % (ew, json.dumps(e.get("repo"))))
                 continue
@@ -918,8 +923,17 @@ def save_results(home, patches, checks):
         hold = open(path + ".lock", "w")
         try:
             import fcntl
-            fcntl.flock(hold, fcntl.LOCK_EX)  # two runs ending together: one waits for the other
-        except (ImportError, OSError):
+            import time
+            for tries in range(30):  # two runs ending together: one waits for the other, but not for long
+                try:
+                    fcntl.flock(hold, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if tries == 29:
+                        hold.close()
+                        return "another run has held %s.lock for 3 s" % path
+                    time.sleep(0.1)
+        except ImportError:
             pass
         doc = load_results(home)
         doc["patches"].update(patches)
@@ -1226,6 +1240,7 @@ def cmd_duplicates(home, args):
             print("FAIL: no requirement %s" % i)
             return 1
     store = load_results(home)["patches"]
+    heads = {}
     looked, repeats, missing, other = 0, 0, 0, 0
     per_req = []
     for req in home.reqs:
@@ -1242,8 +1257,12 @@ def cmd_duplicates(home, args):
             looked += 1
             repo = patch_repo(patch, req)
             rec = store.get(result_key(patch, req, req_checks(req, repo)))
-            if not isinstance(rec, dict) or rec.get("kind") not in ("killed", "survived", "broken"):
-                print("NO RESULT: %s: not run since it or its requirement's checks last changed; run "
+            if repo not in heads:
+                d = home.repo_dir(repo) if repo else None
+                heads[repo] = git(d, "rev-parse", "HEAD").stdout.strip() if d else None
+            if (not isinstance(rec, dict) or rec.get("kind") not in ("killed", "survived", "broken")
+                    or not rec.get("commit") or rec.get("commit") != heads[repo]):
+                print("NO RESULT: %s: not run at this commit since it or its requirement's checks last changed; run "
                       "`scripts/estack violations %s` first" % (rel, req["id"]))
                 missing += 1
                 continue
@@ -1826,6 +1845,12 @@ def main():
             v.print_usage()
             print("estack violations: " + problem)
             return 2
+
+    if args.cmd == "violations" and args.rest and args.copy:
+        v.print_usage()
+        print("estack violations: --rest goes by results recorded for a commit; --copy tests the working folder, "
+              "which no recorded result describes. Give one of them")
+        return 2
 
     home_path = os.path.abspath(args.home) if args.home else find_home(os.getcwd())
     if not home_path or not os.path.isfile(os.path.join(home_path, "requirements.json")):

@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -641,6 +642,26 @@ class TimeLimit(HomeCase):
         self.assert_stopped(r, 3)
         self.assert_ended_when_it_says(r)
 
+    def test_waiting_to_record_results_does_not_hold_a_run_past_its_limit(self):
+        import fcntl
+        patches = self.one_value()
+        self.assert_exit(self.violations("app-01"), 0)
+        kept = os.path.join(self.cache, "violations")
+        locks = [f for f in os.listdir(kept) if re.match(r"results-.*\.json\.lock$", f)]
+        self.assertEqual(len(locks), 1, "fixture: expected one lock on the recorded results, found %s" % locks)
+        held = open(os.path.join(kept, locks[0]), "a")
+        self.addCleanup(held.close)
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        release = threading.Timer(20, held.close)
+        self.addCleanup(release.cancel)
+        release.start()
+        r = self.violations("app-01", "--limit", "3")
+        self.assertLess(r.seconds, 8, "waited for another process's lock%s" % r)
+        self.assert_exit(r, 0)
+        self.assert_results(r, killed=patches)
+        self.assertRegex(r.last, r"^violations: 2 killed, 0 survived, 0 broken \(", "wrong summary%s" % r)
+        self.assertRegex(r.out, r"(?m)^NOTE:.*not recorded", "does not say its results were not recorded%s" % r)
+
     def test_an_error_inside_the_run_stops_it_and_says_what_did_not_run(self):
         files = {"src/value.txt": "value=1\n"}
         # On one patch the first check moves its copy of the repo away, so the second has no folder to run in.
@@ -1036,11 +1057,23 @@ class Duplicates(HomeCase):
             "limit-is-12": self.broken("limit=10", "limit=12"),
             "limit-is-9": self.broken("limit=10", "limit=9")}})
         self.assert_exit(self.violations("app-01"), 0)
+        # Not committed: a result from another commit counts for nothing, edited patch or not.
         self.patch("app-01", "limit-is-11", self.broken("limit=10", "limit=110"))
-        self.commit()
-        # The other two have not changed, so their results still hold after the commit.
         self.assert_report(self.violations("--duplicates", "app-01"), [["limit-is-12", "limit-is-9"]],
                            no_result=["limit-is-11"])
+
+    def test_results_from_another_commit_say_nothing_about_duplicates(self):
+        both = ["limit-is-11", "limit-is-9"]
+        self.settings({"app-01": {"limit-is-11": self.broken("limit=10", "limit=11"),
+                                  "limit-is-9": self.broken("limit=10", "limit=9")}})
+        self.assert_exit(self.violations("app-01"), 0)
+        self.assert_report(self.violations("--duplicates", "app-01"), [both])
+        second = os.path.join(self.tmp, "second")
+        self.git("worktree", "add", "-q", "-b", "second", second)
+        self.commit(self.check("settings", "! grep -qx limit=9 src/settings.txt"))  # limit-is-11 would survive now
+        self.assert_report(self.violations("--duplicates", "app-01"), [], no_result=both)
+        # Where the commit they were made at is checked out, they still count.
+        self.assert_report(self.violations("--duplicates", "app-01", home=second), [both])
 
     def test_results_are_found_from_another_worktree(self):
         self.settings({"app-01": {"limit-is-11": self.broken("limit=10", "limit=11"),
@@ -1057,7 +1090,6 @@ class Duplicates(HomeCase):
         # c-missed survived, so it has a result (no NO RESULT: line) but is in no group.
         self.assert_report(self.violations("--duplicates", "app-01"), [["a-caught", "b-caught"]],
                            no_result=["d-slow", "e-slow"])
-
 
     def test_two_runs_that_finish_together_both_record_their_results(self):
         """Each run reads the recorded results, adds its own and writes them back. The runs meet in their
@@ -1314,6 +1346,10 @@ class Rest(HomeCase):
         self.assert_usage_error(self.violations("--duplicates", "--rest"))
         self.assert_usage_error(self.violations("--duplicates", "app-01", "--rest"))
 
+    def test_rest_together_with_copy_is_a_usage_error(self):
+        self.one_value()  # --copy tests the working folder, which no recorded result describes
+        self.assert_usage_error(self.violations("app-01", "--rest", "--copy"))
+
     def test_rest_without_a_selection_is_a_usage_error(self):
         self.one_value()
         self.assert_usage_error(self.violations("--rest"))
@@ -1357,6 +1393,25 @@ class Inputs(HomeCase):
                 self.assertEqual(r.code, 1, "accepted inputs %s on a %s%s" % (json.dumps(wrong), level, r))
                 said = [line for line in r.starting("FAIL: ") if "app-01" in line and "inputs" in line]
                 self.assertEqual(len(said), 1, "no error about inputs %s%s" % (json.dumps(wrong), r))
+        r = self.finish(self.start("violations", "app-01"), valid=False)
+        self.assert_exit(r, 1)
+        self.assertEqual(self.ran(), [], "a check ran%s" % r)
+
+    def test_inputs_patterns_that_could_match_differently_from_git_are_refused(self):
+        files = {"src/value.txt": "value=1\n"}
+        files.update(self.check("value", "grep -qx value=1 src/value.txt"))
+        plain = ["Cargo.lock", "src", "src/", "src/**", "src/*.txt", "src/?.txt", "**/value.txt", ".config/a b:c.txt"]
+        req = requirement("app-01", ["value"], inputs={"value": plain})
+        self.build(files, [req], {"app-01": {"value-is-2": {"src/value.txt": "value=2\n"}}})
+        self.assert_exit(self.finish(self.start("files")), 0)
+        for wrong in ("src/[ab].txt", "src/a].txt", "src/\\*.txt", "src/{a,b}.txt", "src/a}.txt", "/src/**", "./src/**",
+                      "../app/src/**", ":(glob)src/**", ":!src"):
+            req["enforced_by"][0]["inputs"] = ["src/**", wrong]
+            self.write({"requirements.json": json.dumps([req])})
+            r = self.finish(self.start("files"))
+            self.assertEqual(r.code, 1, "accepted the inputs pattern %s%s" % (wrong, r))
+            said = [line for line in r.starting("FAIL: ") if "app-01" in line and "inputs" in line]
+            self.assertEqual(len(said), 1, "expected one error about the inputs pattern %s%s" % (wrong, r))
         r = self.finish(self.start("violations", "app-01"), valid=False)
         self.assert_exit(r, 1)
         self.assertEqual(self.ran(), [], "a check ran%s" % r)
