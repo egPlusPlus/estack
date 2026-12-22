@@ -53,7 +53,9 @@ scripts/estack files               # check the tracking files; lists stale proof
 scripts/estack files --drop-stale  # also record stale proof as tests_pass
 scripts/estack map                 # print the feature map
 scripts/estack map --write         # write it to FEATURES.md
-scripts/estack violations [id ...] # confirm each violation patch is caught (--security: only security requirements)
+scripts/estack violations <id ...> # confirm each violation patch is caught (--security: only security requirements)
+scripts/estack violations --changed # only the requirements whose code, tests or patches this branch changed
+scripts/estack violations --duplicates [id ...] # list patches that repeat another, from recorded results; runs nothing
 ```
 
 ## FEATURES.md
