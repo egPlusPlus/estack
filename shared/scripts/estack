@@ -731,6 +731,26 @@ class Control:
         for t in threads:
             t.join()
 
+    def tool(self, args, cwd=None):
+        """Runs one of the runner's own commands (git, cp) so that a stop ends it too."""
+        with self.lock:
+            if self.why:
+                raise Stopped()
+            p = subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 stdin=subprocess.DEVNULL, start_new_session=hasattr(os, "setsid"))
+            self.running.add(p.pid)
+        try:
+            out, err = p.communicate()
+        finally:
+            with self.lock:
+                self.running.discard(p.pid)
+        if self.why:
+            raise Stopped()
+        return subprocess.CompletedProcess(args, p.returncode, out, err)
+
+    def git(self, repo, *args):
+        return self.tool(["git", "-C", repo] + list(args))
+
     def check(self, cmd, cwd, timeout):
         """Runs one check to its end. Returns (passed, last lines of output, seconds).
         Raises Stopped when the run was stopped before it ended."""
@@ -801,9 +821,11 @@ def repo_key(path):
 class Lane:
     """One throwaway copy of one repo, at the commit checked out in the repo's folder."""
 
-    def __init__(self, path, src, sha, copy, keep):
+    def __init__(self, path, src, sha, copy, keep, ctl=None):
         self.path, self.src, self.sha, self.copy, self.keep = path, src, sha, copy, keep
         self.lock = None
+        self.git = ctl.git if ctl else git  # through the run's control, a stop ends these too
+        self.ctl = ctl
 
     def take(self):
         """Locks the lane for this run; False when another run holds it."""
@@ -828,13 +850,17 @@ class Lane:
         """Makes the lane hold exactly the commit, keeping ignored files (build output). Returns an error or None."""
         if self.copy:
             shutil.rmtree(self.path, ignore_errors=True)
+            if self.ctl and os.name == "posix":
+                os.makedirs(self.path, exist_ok=True)
+                r = self.ctl.tool(["cp", "-R", "-P", "-p", os.path.join(self.src, "."), self.path])
+                return None if r.returncode == 0 else (r.stderr.strip().splitlines() or ["cp failed"])[-1]
             shutil.copytree(self.src, self.path, symlinks=True)
             return None
         if not os.path.isdir(os.path.join(self.path, ".git")):
             shutil.rmtree(self.path, ignore_errors=True)
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            common = git(self.src, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-            r = git(os.path.dirname(self.path) or ".", "clone", "--quiet", "--shared", "--no-checkout",
+            common = self.git(self.src, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+            r = self.git(os.path.dirname(self.path) or ".", "clone", "--quiet", "--shared", "--no-checkout",
                     common or self.src, self.path)
             if r.returncode != 0:
                 return r.stderr.strip()
@@ -843,14 +869,14 @@ class Lane:
     def reset(self):
         if self.copy:
             return self.prepare()
-        r = git(self.path, "checkout", "--quiet", "--detach", "--force", self.sha)
+        r = self.git(self.path, "checkout", "--quiet", "--detach", "--force", self.sha)
         if r.returncode != 0:  # the object is not reachable from this lane any more: start it again
             shutil.rmtree(self.path, ignore_errors=True)
             if os.path.isdir(self.path):
                 return "could not remove %s" % self.path
             return self.prepare()
-        git(self.path, "clean", "-fdq")
-        if git(self.path, "status", "--porcelain").stdout.strip():
+        self.git(self.path, "clean", "-fdq")
+        if self.git(self.path, "status", "--porcelain").stdout.strip():
             return "%s still differs from %s after a reset" % (self.path, self.sha[:12])
         return None
 
@@ -889,6 +915,12 @@ def save_results(home, patches, checks):
     path = results_file(home)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        hold = open(path + ".lock", "w")
+        try:
+            import fcntl
+            fcntl.flock(hold, fcntl.LOCK_EX)  # two runs ending together: one waits for the other
+        except (ImportError, OSError):
+            pass
         doc = load_results(home)
         doc["patches"].update(patches)
         doc["checks"].update(checks)
@@ -896,6 +928,7 @@ def save_results(home, patches, checks):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=0, sort_keys=True)
         os.replace(tmp, path)
+        hold.close()
     except OSError as ex:
         return str(ex)
     return None
@@ -1068,8 +1101,20 @@ def changed_requirements(home, base):
         return bases[d]
 
     home_is_repo = git(home.path, "rev-parse", "--git-dir").returncode == 0
+    was = None  # each requirement's checks at the base: a changed check counts as a change
+    if home_is_repo:
+        sha, err = base_of(home.path)
+        if not sha:
+            return None, None, err
+        try:
+            old = json.loads(git(home.path, "show", "%s:./requirements.json" % sha).stdout)
+            was = {r["id"]: r.get("enforced_by") or [] for r in old if isinstance(r, dict) and "id" in r}
+        except (ValueError, TypeError):
+            was = None
     for req in home.reqs:
         found = []
+        if was is not None and was.get(req["id"]) != (req.get("enforced_by") or []):
+            found.append("its checks in requirements.json")
         for repo in req.get("repos") or []:
             d = home.repo_dir(repo)
             if not d:
@@ -1079,8 +1124,8 @@ def changed_requirements(home, base):
                 return None, None, err
             pats = home.code_patterns(req, repo)
             specs = [":(glob)" + p for p in pats] if pats else ["."]
-            if os.path.realpath(d) == os.path.realpath(home.path):
-                specs += [":(exclude)" + t for t in TRACKING]
+            if not pats and os.path.realpath(d) == os.path.realpath(home.path):
+                specs += [":(exclude)" + t for t in TRACKING]  # the whole repo, but not the tracking files
             found += changed_files(d, sha, specs)
             tests = sorted({e["path"] for e in req.get("enforced_by") or []
                             if isinstance(e, dict) and e.get("repo") == repo and isinstance(e.get("path"), str)})
@@ -1317,8 +1362,8 @@ def cmd_violations(home, args):
             elif args.rest:
                 # A result recorded at this commit stands: the patch is not tried again.
                 rec = store["patches"].get(it["key"])
-                if (isinstance(rec, dict) and rec.get("kind") in ("killed", "survived", "broken")
-                        and rec.get("commit") and rec.get("commit") == head(repo) and not rec.get("copy")
+                if (isinstance(rec, dict) and rec.get("kind") in ("killed", "survived")
+                        and rec.get("timeout") == args.timeout and rec.get("commit") and rec.get("commit") == head(repo) and not rec.get("copy")
                         and bool(rec.get("every")) == bool(args.every_check)
                         and isinstance(rec.get("lines"), list) and rec["lines"]):
                     first, _, more = str(rec["lines"][0]).partition("\n")
@@ -1356,13 +1401,18 @@ def cmd_violations(home, args):
             while True:
                 n = next_index.get(repo, 0)
                 next_index[repo] = n + 1
-                lane = Lane(os.path.join(bases[repo], "lane-%d" % n), home.repo_dir(repo), shas[repo], args.copy, keep)
+                lane = Lane(os.path.join(bases[repo], "lane-%d" % n), home.repo_dir(repo), shas[repo], args.copy, keep, ctl)
                 if lane.take():
                     break
                 if n > 64:
                     lanes[key] = "every warm copy of %s is held by another run" % repo
                     return lanes[key]
-        e = lane.prepare()
+        try:
+            e = lane.prepare()
+        except Stopped:
+            lanes[key] = "the run was stopped while this copy was being made"
+            lane.release()
+            raise
         lanes[key] = lane if e is None else (lane.release() or e)
         return lanes[key]
 
@@ -1387,6 +1437,8 @@ def cmd_violations(home, args):
                     return
                 except Exception as ex:  # noqa: BLE001 - reported after the threads stop
                     errors.append(ex)
+                    with qlock:
+                        del queue[:]
                     return
 
         threads = [threading.Thread(target=work, args=(i,)) for i in range(width)]
@@ -1459,6 +1511,7 @@ def cmd_violations(home, args):
         return total, len(todo) - len(have)
 
     signals = {}
+    failure = []
 
     def on_signal(num, _frame):
         name = signal.Signals(num).name
@@ -1467,15 +1520,20 @@ def cmd_violations(home, args):
     def finish():
         """Prints what is left to print, the times and the last line; records the results. Returns the exit code."""
         flush()
-        took = ctl.stopped_at if ctl.why else ctl.elapsed()
+        took = ctl.elapsed()
         not_run = []
+        ended = ("Its checks were ended, each with its process group and the processes found under it "
+                 "(one that detached itself from both is not found). What finished before the stop:")
         if ctl.why:
             if ctl.why == "limit":
-                print("STOPPED: the run passed its limit of %d s (stopped after %d s). Everything it started was "
-                      "ended. What finished before the stop:" % (ctl.limit, round(took)), flush=True)
+                print("STOPPED: the run passed its limit of %d s (stopped after %d s). %s"
+                      % (ctl.limit, round(ctl.stopped_at), ended), flush=True)
+            elif ctl.why == "error":
+                print("STOPPED: the run ended on an error after %d s: %s. %s"
+                      % (round(ctl.stopped_at), failure[0] if failure else "unknown", ended), flush=True)
             else:
-                print("STOPPED: the run was ended by %s after %d s. Everything it started was ended. "
-                      "What finished before the stop:" % (ctl.why, round(took)), flush=True)
+                print("STOPPED: the run was ended by %s after %d s. %s"
+                      % (ctl.why, round(ctl.stopped_at), ended), flush=True)
             for it in items[printed["n"]:]:
                 if it["kind"]:
                     for line in it["lines"]:
@@ -1500,7 +1558,8 @@ def cmd_violations(home, args):
                             "killer": it["checks"][it["fail"]]["run"] if it["kind"] == "killed" else None,
                             "s": round(it["s"], 2), "alone_s": round(it["alone_s"], 2),
                             "commit": shas.get(it["repo"]), "at": when, "lines": it["lines"],
-                            "copy": bool(args.copy), "every": bool(args.every_check)}
+                            "copy": bool(args.copy), "every": bool(args.every_check),
+                            "timeout": args.timeout}
                 for it in items if it["kind"] and it["record"]}
         err = save_results(home, done, check_times)
         if err:
@@ -1510,12 +1569,15 @@ def cmd_violations(home, args):
         if ctl.why:
             ids = list(dict.fromkeys(it["req"]["id"] for it in not_run))
             print("violations: STOPPED %s: %s, %d not run (%d s)%s" % (
-                ("at the limit of %d s" % ctl.limit) if ctl.why == "limit" else "by " + ctl.why,
+                ("at the limit of %d s" % ctl.limit) if ctl.why == "limit"
+                else "by an error" if ctl.why == "error" else "by " + ctl.why,
                 tally, len(not_run), round(took),
                 (". This is not a result for the patches that did not run; run them a requirement at a time: "
                  "scripts/estack violations " + " ".join(ids)) if ids else ""))
             if ctl.why == "limit":
                 return 124
+            if ctl.why == "error":
+                return 1
             return 128 + getattr(signal.Signals, ctl.why, signal.SIGTERM).value
         print("violations: %s (%d s)" % (tally, round(took)))
         return 1 if counts["survived"] or counts["broken"] else 0
@@ -1589,7 +1651,7 @@ def cmd_violations(home, args):
                 it["kind"] = "broken"
                 it["record"] = False
                 return
-            a = git(lane.path, "apply", "--whitespace=nowarn", it["patch"])
+            a = ctl.git(lane.path, "apply", "--whitespace=nowarn", it["patch"])
             if a.returncode != 0:
                 it["lines"].append("BROKEN: %s does not apply any more; write it again from the requirement\n%s"
                                    % (it["rel"], a.stderr.strip()))
@@ -1608,7 +1670,9 @@ def cmd_violations(home, args):
                         it["fail"], it["tail"] = i, tail
                         break
             finally:
-                if git(lane.path, "apply", "-R", "--whitespace=nowarn", it["patch"]).returncode != 0 \
+                if ctl.why:
+                    pass  # stopped: the lane is put back to its commit when it is next used
+                elif git(lane.path, "apply", "-R", "--whitespace=nowarn", it["patch"]).returncode != 0 \
                         or git(lane.path, "status", "--porcelain").stdout.strip():
                     err = lane.reset()  # the run changed the patched files: put the lane back
                     if err:
@@ -1680,6 +1744,11 @@ def cmd_violations(home, args):
             run()
         except Stopped:
             pass
+        except Exception as ex:  # noqa: BLE001 - reported as a stopped run, never as a result
+            import traceback
+            traceback.print_exc()
+            failure.append("%s: %s" % (type(ex).__name__, ex))
+            ctl.stop("error")
         timer.cancel()
         code = finish()
     finally:

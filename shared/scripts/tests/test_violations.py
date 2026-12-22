@@ -239,9 +239,10 @@ class HomeCase(unittest.TestCase):
 
     # ---------- processes ----------
 
-    def long_sleep(self):
+    def long_sleep(self, least=40):
         """A duration no other process sleeps for, so the sleep can be found with ps."""
-        seconds = "%d.%06d" % (random.SystemRandom().randrange(40, 60), random.SystemRandom().randrange(10 ** 6))
+        seconds = "%d.%06d" % (random.SystemRandom().randrange(least, least + 3),
+                               random.SystemRandom().randrange(10 ** 6))
         self.sleeps.append(seconds)
         return seconds
 
@@ -256,6 +257,21 @@ class HomeCase(unittest.TestCase):
                     and not words[1].startswith("Z"):
                 pids.append(int(words[0]))
         return pids
+
+    def wait_for_sleep(self, p, seconds):
+        """Returns once a process of the run `p` runs `sleep <seconds>`."""
+        until = time.monotonic() + 30
+        while not self.sleeping(seconds):
+            if p.poll() is not None or time.monotonic() > until:
+                self.fail("the slow part never started%s" % self.finish(p))
+            time.sleep(0.1)
+
+    def end(self, p):
+        """Ends the run with SIGTERM. Returns it and how long it took to go."""
+        p.send_signal(signal.SIGTERM)
+        sent = time.monotonic()
+        r = self.finish(p)
+        return r, time.monotonic() - sent
 
     def assert_gone(self, seconds, what, r):
         until = time.monotonic() + GONE_WITHIN
@@ -549,19 +565,105 @@ class TimeLimit(HomeCase):
         seconds = self.long_sleep()
         self.quick_then_slow("sleep %s &\nwait" % seconds)
         p = self.start("violations", "app-01", "--jobs", "1")
-        until = time.monotonic() + 30
-        while not self.sleeping(seconds):
-            if p.poll() is not None or time.monotonic() > until:
-                self.fail("the slow check never started%s" % self.finish(p))
-            time.sleep(0.1)
-        p.send_signal(signal.SIGTERM)
-        sent = time.monotonic()
-        r = self.finish(p)
-        self.assertLess(time.monotonic() - sent, 10, "took more than 10 s to end%s" % r)
+        self.wait_for_sleep(p, seconds)
+        r, took = self.end(p)
+        self.assertLess(took, 10, "took more than 10 s to end%s" % r)
         self.assertNotEqual(r.code, 0, "ended from outside, yet exited 0%s" % r)
         self.assertTrue(r.starting("STOPPED: "), "no STOPPED: line%s" % r)
         self.assertNotRegex(r.out, COMPLETED, "a stopped run printed the completed summary%s" % r)
         self.assert_gone(seconds, "a process started by a check", r)
+
+    # already true
+    def test_a_child_that_left_the_checks_process_group_is_stopped_too(self):
+        seconds = self.long_sleep()
+        # The child is in a session and group of its own; only its living parent ties it to the check.
+        self.quick_then_slow("""'%s' -c 'import os; os.setsid(); os.system("echo left >> \\"%s\\""); """
+                             """os.execvp("sleep", ["sleep", "%s"])' &\nwait"""
+                             % (sys.executable, self.ran_log, seconds))
+        r = self.violations("app-01", "--jobs", "1", "--limit", "4")
+        self.assert_stopped(r, 4)
+        self.assertIn("left", self.ran(), "the child never left the group, so this proves nothing%s" % r)
+        self.assert_gone(seconds, "a child in its own process group", r)
+
+    def test_the_stopped_line_does_not_claim_that_everything_was_ended(self):
+        # A process that forks twice and starts its own session cannot be found, so the script can't know.
+        seconds = self.long_sleep()
+        self.quick_then_slow("sleep %s" % seconds)
+        by_limit = self.violations("app-01", "--jobs", "1", "--limit", "2")
+        p = self.start("violations", "app-01", "--jobs", "1")
+        self.wait_for_sleep(p, seconds)
+        by_signal, _ = self.end(p)
+        for r in (by_limit, by_signal):
+            said = r.starting("STOPPED: ")
+            self.assertEqual(len(said), 1, "expected one STOPPED: line%s" % r)
+            self.assertNotIn("everything it started", said[0].lower(), "claims more than it can know%s" % r)
+
+    def slow_clone(self):
+        """Puts a git first on PATH that sleeps before a clone and is the real git for all else.
+        Returns the duration of the sleep: long enough that waiting for it can't pass for a prompt stop."""
+        seconds, folder = self.long_sleep(20), os.path.join(self.tmp, "bin")
+        self.write({"git": "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = clone ]; then sleep %s; fi\ndone\n"
+                           "exec '%s' \"$@\"\n" % (seconds, shutil.which("git", path=self.env.get("PATH")))}, folder)
+        os.chmod(os.path.join(folder, "git"), 0o755)
+        self.env["PATH"] = folder + os.pathsep + self.env.get("PATH", os.defpath)
+        return seconds
+
+    def assert_ended_when_it_says(self, r):
+        m = re.search(r"\((\d+) s\)", r.last)
+        self.assertTrue(m, "the stopped summary gives no time%s" % r)
+        self.assertLessEqual(abs(int(m.group(1)) - r.seconds), 2, "that is not when the run ended%s" % r)
+
+    def test_the_limit_covers_the_scripts_own_git_work(self):
+        patches = self.one_value()
+        clone = self.slow_clone()
+        r = self.violations("app-01", "--limit", "3")
+        self.assertLess(r.seconds, 13, "took more than 10 s to stop%s" % r)
+        self.assert_stopped(r, 3)
+        self.assert_results(r, not_run=patches)
+        self.assert_ended_when_it_says(r)
+        self.assert_gone(clone, "the script's own git", r)
+
+    def test_sigterm_ends_the_scripts_own_git_work_too(self):
+        self.one_value()
+        clone = self.slow_clone()
+        p = self.start("violations", "app-01")
+        self.wait_for_sleep(p, clone)
+        r, took = self.end(p)
+        self.assertLess(took, 5, "took more than 5 s to end%s" % r)
+        self.assertNotEqual(r.code, 0, "ended from outside, yet exited 0%s" % r)
+        self.assertTrue(r.starting("STOPPED: "), "no STOPPED: line%s" % r)
+        self.assert_gone(clone, "the script's own git", r)
+
+    def test_a_stopped_run_gives_the_time_it_really_ended(self):
+        # A check that ignores SIGTERM makes the stop itself take a while.
+        self.quick_then_slow("trap '' TERM\nsleep %s" % self.long_sleep())
+        r = self.violations("app-01", "--jobs", "1", "--limit", "3")
+        self.assert_stopped(r, 3)
+        self.assert_ended_when_it_says(r)
+
+    def test_an_error_inside_the_run_stops_it_and_says_what_did_not_run(self):
+        files = {"src/value.txt": "value=1\n"}
+        # On one patch the first check moves its copy of the repo away, so the second has no folder to run in.
+        files.update(self.check("mover", 'if grep -q move src/value.txt; then mv "$(pwd)" "$(pwd).gone"; fi'))
+        files.update(self.check("value", "grep -qx value=1 src/value.txt"))
+        self.build(files, [requirement("app-01", ["mover", "value"])], {"app-01": {
+            "a-caught": {"src/value.txt": "value=2\n"},
+            "b-moves": {"src/value.txt": "value=move\n"},
+            "c-after": {"src/value.txt": "value=3\n"}}})
+        r = self.violations("app-01", "--jobs", "1")
+        self.assertNotEqual(r.code, 0, "an error inside the run, yet it exited 0%s" % r)
+        said = r.starting("STOPPED: ")
+        self.assertEqual(len(said), 1, "expected one STOPPED: line%s" % r)
+        self.assertRegex(said[0].lower(), r"\berror\b", "does not say it was an error%s" % r)
+        self.assertNotIn("Traceback", r.out, "a traceback among the results%s" % r)
+        self.assert_results(r, killed=[patch_path("app-01", "a-caught")],
+                            not_run=[patch_path("app-01", "b-moves"), patch_path("app-01", "c-after")])
+        self.assertTrue(r.last.startswith("violations: STOPPED"), "the last line is not the stopped summary%s" % r)
+        for count in ("1 killed", "2 not run"):
+            self.assertRegex(r.last, r"\b%s\b" % count, "the stopped summary has the wrong counts%s" % r)
+        self.assertNotRegex(r.out, COMPLETED, "a stopped run printed the completed summary%s" % r)
+        # Like any stopped run, it records what finished.
+        self.assert_report(self.violations("--duplicates", "app-01"), [], no_result=["b-moves", "c-after"])
 
 
 # ---------- C. changed only ----------
@@ -653,6 +755,73 @@ class Changed(HomeCase):
         self.assertIn("no-such-branch", r.everything, "does not name the base it could not find%s" % r)
         self.assertNotIn("Traceback", r.everything, "crashed%s" % r)
         self.assertEqual(self.ran(), [], "a check ran%s" % r)
+
+    def tracked(self):
+        """app-01 names scripts/estack as its code, app-02 names src/two/**, app-03 names no code at all.
+        On a branch off main."""
+        files = {"src/value.txt": "value=1\n", "src/two/notes.txt": "notes\n", "scripts/estack": "the script\n",
+                 "PROGRESS.md": "progress\n", "FEATURES.md": "features\n"}
+        files.update(self.check("value", "grep -qx value=1 src/value.txt"))
+        self.reqs = [requirement("app-01", ["value"], code=["scripts/estack"]),
+                     requirement("app-02", ["value"], code=["src/two/**"]), requirement("app-03", ["value"])]
+        self.build(files, self.reqs, {r["id"]: {"value-is-2": {"src/value.txt": "value=2\n"}} for r in self.reqs})
+        self.git("checkout", "-q", "-b", "work")
+
+    def test_changed_selects_a_requirement_whose_code_is_a_tracking_file(self):
+        self.tracked()
+        self.commit({"scripts/estack": "a new script\n"})
+        self.assert_selected(self.violations("--changed"), "app-01")
+
+    # already true
+    def test_changed_tracking_files_do_not_select_a_requirement_that_names_no_code(self):
+        self.tracked()
+        self.reqs[2]["statement"] = "Said better"
+        self.patch("app-02", "value-is-2", {"src/value.txt": "value=3\n"})
+        self.commit({"requirements.json": json.dumps(self.reqs),
+                     "tasks.json": json.dumps({"next": 2, "tasks": []}), "bugs.json": "[ ]\n",
+                     "PROGRESS.md": "more progress\n", "FEATURES.md": "more features\n",
+                     "AGENTS.md": self.read("AGENTS.md") + "\nMore.\n", "scripts/estack": "a new script\n"})
+        r = self.violations("--changed")
+        ids = [re.match(r"CHANGED: ([\w-]+)", line).group(1) for line in r.starting("CHANGED: ")]
+        self.assertIn("app-02", ids, "its own patch changed%s" % r)
+        self.assertNotIn("app-03", ids, "only tracking files changed%s" % r)
+
+    def two_checks(self):
+        """app-01 with two checks and app-02 with one, on a branch off main. Returns the requirements."""
+        files = {"src/value.txt": "value=1\n", "src/two.txt": "value=1\n"}
+        files.update(self.check("value", "grep -qx value=1 src/value.txt"))
+        files.update(self.check("extra", "exit 0"))
+        files.update(self.check("two", "grep -qx value=1 src/two.txt"))
+        reqs = [requirement("app-01", ["value", "extra"], code=["src/value.txt"]),
+                requirement("app-02", ["two"], code=["src/two.txt"])]
+        self.build(files, reqs, {"app-01": {"value-is-2": {"src/value.txt": "value=2\n"}},
+                                 "app-02": {"value-is-2": {"src/two.txt": "value=2\n"}}})
+        self.git("checkout", "-q", "-b", "work")
+        return reqs
+
+    def test_changed_selects_a_requirement_whose_checks_changed(self):
+        reqs = self.two_checks()
+
+        def edit(change):
+            mine = json.loads(json.dumps(reqs))
+            change(mine[0]["enforced_by"])
+            self.write({"requirements.json": json.dumps(mine, indent=2) + "\n"})
+            return self.violations("--changed")
+
+        added = dict(reqs[0]["enforced_by"][1], run="sh ./checks/extra.sh")
+        for change in (lambda checks: checks[0].update(run="sh ./checks/value.sh"),
+                       lambda checks: checks.append(added),
+                       lambda checks: checks.pop(),
+                       lambda checks: checks[0].update(inputs=["src/**"]),
+                       lambda checks: checks[1].update(alone=True)):
+            self.assert_selected(edit(change), "app-01")
+
+    # already true
+    def test_changed_ignores_a_requirement_whose_other_fields_changed(self):
+        reqs = self.two_checks()
+        reqs[0].update(statement="Said better", note="new", status={"tests": "not_built"})
+        self.commit({"requirements.json": json.dumps(reqs, sort_keys=True)})  # and laid out differently
+        self.assert_nothing_changed(self.violations("--changed"))
 
     def test_changed_first_says_which_requirements_changed_and_why(self):
         self.three_parts()
@@ -890,6 +1059,28 @@ class Duplicates(HomeCase):
                            no_result=["d-slow", "e-slow"])
 
 
+    def test_two_runs_that_finish_together_both_record_their_results(self):
+        """Each run reads the recorded results, adds its own and writes them back. The runs meet in their
+        checks, so they do that at the same time, and a long recorded line makes it take long enough to overlap."""
+        files = {"src/%s.txt" % n: "value=1\n" for n in ("a", "b", "c")}
+        for me, other in (("a", "b"), ("b", "a")):
+            files.update(self.check(me, "v=$(cat src/%s.txt)\n[ $v = value=1 ] && exit 0\n: > '%s/%s.'$v\n"
+                                        "while [ ! -e '%s/%s.'$v ]; do sleep 0.02; done\nexit 1"
+                                    % (me, self.tmp, me, self.tmp, other)))
+        files.update(self.check("c", "head -c 9000000 /dev/zero | tr '\\0' x; exit 1"))
+        self.build(files, [requirement("app-01", ["a"]), requirement("app-02", ["b"]), requirement("app-03", ["c"])],
+                   {"app-03": {"long": {"src/c.txt": "value=2\n"}}})
+        self.violations("app-03")
+        for n in range(2, 10):
+            for rid, name in (("app-01", "a"), ("app-02", "b")):  # new content, so it needs a new result
+                self.patch(rid, "one", {"src/%s.txt" % name: "value=%d\n" % n})
+            both = [self.start("violations", rid, "--limit", "30") for rid in ("app-01", "app-02")]
+            for r in [self.finish(p) for p in both]:
+                self.assert_exit(r, 0)
+            r = self.violations("--duplicates", "app-01", "app-02")
+            self.assertEqual(r.paths("NO RESULT"), [], "round %d lost a run's results%s" % (n - 1, r))
+
+
 # ---------- F. warm copies shared between worktrees ----------
 
 class WarmCopies(HomeCase):
@@ -965,13 +1156,45 @@ class Rest(HomeCase):
         self.assert_recorded(r, [patch_path("app-01", "caught"), patch_path("app-01", "missed")])
         self.assert_summary(r, killed=1, survived=1)
 
+        self.assertEqual(self.ran(), ran, "a check ran%s" % r)
+
         r = self.violations("app-02", "--rest")
         self.assert_exit(r, 1)
         self.assert_results(r, killed=[patch_path("app-02", "caught")],
                             broken=[patch_path("app-02", "no-longer-applies")])
-        self.assert_recorded(r, [patch_path("app-02", "caught"), patch_path("app-02", "no-longer-applies")])
+        self.assert_recorded(r, [patch_path("app-02", "caught")])  # the broken one was tried again
         self.assert_summary(r, killed=1, broken=1)
-        self.assertEqual(self.ran(), ran, "a check ran%s" % r)
+
+    def test_rest_tries_again_after_a_check_failed_on_the_real_code(self):
+        flaky = os.path.join(self.tmp, "flaky")
+        files = {"src/value.txt": "value=1\n"}
+        files.update(self.check("value", "[ ! -e '%s' ] && grep -qx value=1 src/value.txt" % flaky))
+        self.build(files, [requirement("app-01", ["value"])],
+                   {"app-01": {"value-is-2": {"src/value.txt": "value=2\n"}}})
+        path = patch_path("app-01", "value-is-2")
+        open(flaky, "w").close()
+        r = self.violations("app-01")
+        self.assert_exit(r, 1)
+        self.assert_results(r, broken=[path])
+        os.remove(flaky)
+        r = self.violations("app-01", "--rest")
+        self.assert_exit(r, 0)
+        self.assert_results(r, killed=[path])
+        self.assert_recorded(r, [])
+
+    def test_rest_does_not_reuse_a_result_made_with_another_timeout(self):
+        self.values({"value-is-2": "2"})
+        self.assert_exit(self.violations("app-01", "--timeout", "50"), 0)
+        before = len(self.ran())
+        r = self.violations("app-01", "--timeout", "40", "--rest")
+        self.assert_exit(r, 0)
+        self.assert_recorded(r, [])
+        self.assertEqual(self.tried(before), ["value=2"], "did not try the patch again%s" % r)
+        before = len(self.ran())
+        r = self.violations("app-01", "--timeout", "40", "--rest")  # now there is one made with this timeout
+        self.assert_exit(r, 0)
+        self.assert_recorded(r, [patch_path("app-01", "value-is-2")])
+        self.assertEqual(self.ran()[before:], [], "a check ran%s" % r)
 
     def test_rest_goes_with_security_changed_and_all(self):
         self.three_parts(security=("app-01",))
