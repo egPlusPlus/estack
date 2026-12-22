@@ -3,8 +3,13 @@
 
   scripts/estack files [--drop-stale]       check requirements.json, tasks.json and bugs.json
   scripts/estack map [--write]              print the feature map, or write FEATURES.md
-  scripts/estack violations [id ...]        confirm each violation patch is caught by a named check
-            [--jobs N] [--fresh]          (several at once, in warm copies kept between runs)
+  scripts/estack violations <id ...>        confirm each violation patch is caught by a named check
+  scripts/estack violations --changed [<base>]   only the requirements whose code, tests or patches changed
+  scripts/estack violations --security      only the requirements marked security
+  scripts/estack violations --all           every requirement: the full run, never started by default
+  scripts/estack violations --duplicates [id ...]   list patches that repeat another, from recorded results
+            [--limit S] [--rest] [--jobs N] [--fresh]   (a run stops itself at its limit, 470 s at most;
+                                              --rest carries on with the patches that have no result yet)
 
 Copied into the home by /estack:adopt. Needs python3 and git, nothing else.
 The rules it enforces are in the plugin's shared/conventions.md.
@@ -300,6 +305,14 @@ def check_files(home):
                 err("%s: missing run, the exact command from the repo's root" % ew)
             if "alone" in e and not isinstance(e["alone"], bool):
                 err("%s: alone is %s, expected true or false" % (ew, json.dumps(e["alone"])))
+            if "inputs" in e and not (isinstance(e["inputs"], list) and e["inputs"]
+                                      and all(isinstance(x, str) and x for x in e["inputs"])):
+                err("%s: inputs is %s, expected a list of path patterns" % (ew, json.dumps(e["inputs"])[:80]))
+            elif "inputs" in e:
+                for x in e["inputs"]:
+                    if re.search(r"[\[\]\\{}]", x) or x.startswith(("/", "./", "../", ":")):
+                        err("%s: inputs pattern %s is not one this script can match (use plain paths from the "
+                            "repo's root with *, ? and **)" % (ew, json.dumps(x)))
             if e.get("repo") not in home.repos:
                 err("%s: repo %s is not in AGENTS.md" % (ew, json.dumps(e.get("repo"))))
                 continue
@@ -609,20 +622,175 @@ def cmd_map(home, args):
 # ---------- violations ----------
 #
 # Each patch is tried in a copy of its repo (a "lane"), never in the repo's own folder. Lanes are kept
-# between runs in the estack cache folder, so their builds stay warm and each patch costs an incremental
-# build; several lanes run at once (--jobs). A check marked `"alone": true` in enforced_by is timing-
-# sensitive: it runs only with nothing else running, after the parallel part. Every check still runs in
-# the requirement's order and the first one that fails is the killer, so the kills, survivors and broken
-# patches are the ones a one-at-a-time run (--jobs 1 --fresh) gives.
+# between runs in the estack cache folder, one set per repository whichever of its worktrees the run
+# starts from, so their builds stay warm and each patch costs an incremental build; several lanes run at
+# once (--jobs). A check marked `"alone": true` in enforced_by is timing-sensitive: it runs only with
+# nothing else running, after the parallel part. Every check still runs in the requirement's order and
+# the first one that fails is the killer, so the kills, survivors and broken patches are the ones a
+# one-at-a-time run (--jobs 1 --fresh) gives.
+#
+# A run stops itself at its limit (--limit, 470 s at most): every check runs in a process group of its
+# own, and a stop ends that group and every descendant found by parent id, with SIGTERM and then
+# SIGKILL. A stopped run says which patches finished, with their results, and which never ran.
 
-def run_check(cmd, cwd, timeout):
-    """Returns (passed, last lines of output)."""
+LIMIT = 470  # seconds: 8 minutes less the ten a stop can take. --limit can only lower it.
+
+
+class Stopped(Exception):
+    """The run was stopped while this was running, so it has no result."""
+
+
+def process_family(pid, known=()):
+    """Live processes started by the check that leads process group `pid`: the group's members, the
+    ones in `known`, and every descendant of those. None when ps cannot be asked."""
     try:
-        p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return False, "timed out after %ds" % timeout
-    tail = "\n".join((p.stdout + p.stderr).strip().splitlines()[-8:])
-    return p.returncode == 0, tail
+        r = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,stat="], capture_output=True, text=True)
+    except OSError:
+        return None
+    if r.returncode != 0:
+        return None
+    parent, state, member = {}, {}, set(known)
+    for line in r.stdout.splitlines():
+        f = line.split()
+        if len(f) < 4 or not f[0].isdigit():
+            continue
+        p = int(f[0])
+        parent[p], state[p] = int(f[1]), f[3]
+        if f[2] == str(pid):
+            member.add(p)
+    more = True
+    while more:
+        more = False
+        for p, pp in parent.items():
+            if p not in member and pp in member:
+                member.add(p)
+                more = True
+    me = os.getpid()
+    return {p for p in member if p in state and not state[p].startswith("Z") and p != me}
+
+
+def end_tree(pid):
+    """Ends the check that leads process group `pid` and everything it started."""
+    import signal
+    import time
+
+    def send(sig, pids):
+        try:
+            os.killpg(pid, sig)
+        except (OSError, AttributeError):
+            pass
+        for p in pids:
+            try:
+                os.kill(p, sig)
+            except OSError:
+                pass
+
+    family = process_family(pid)
+    if family is None:  # cannot look: end the group
+        send(signal.SIGTERM, ())
+        time.sleep(2)
+        send(getattr(signal, "SIGKILL", signal.SIGTERM), ())
+        return
+    if not family:
+        return
+    send(signal.SIGTERM, family)
+    known, left = set(family), family
+    for _ in range(20):
+        left = process_family(pid, known) or set()
+        if not left:
+            return
+        known |= left
+        time.sleep(0.1)
+    for _ in range(10):
+        send(getattr(signal, "SIGKILL", signal.SIGTERM), left)
+        time.sleep(0.1)
+        left = process_family(pid, known) or set()
+        if not left:
+            return
+    print("estack: still running after SIGKILL: %s" % " ".join(str(p) for p in sorted(left)), file=sys.stderr)
+
+
+class Control:
+    """Starts every check of one run, and can stop them all."""
+
+    def __init__(self, limit):
+        import threading
+        import time
+        self.time, self.threading = time, threading
+        self.limit, self.t0 = limit, time.monotonic()
+        self.why, self.stopped_at = None, None
+        self.lock, self.running = threading.Lock(), set()
+
+    def elapsed(self):
+        return self.time.monotonic() - self.t0
+
+    def stop(self, why):
+        with self.lock:
+            if self.why:
+                return
+            self.why, self.stopped_at = why, self.elapsed()
+            pids = list(self.running)
+        threads = [self.threading.Thread(target=end_tree, args=(p,)) for p in pids]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+    def tool(self, args, cwd=None):
+        """Runs one of the runner's own commands (git, cp) so that a stop ends it too."""
+        with self.lock:
+            if self.why:
+                raise Stopped()
+            p = subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 stdin=subprocess.DEVNULL, start_new_session=hasattr(os, "setsid"))
+            self.running.add(p.pid)
+        try:
+            out, err = p.communicate()
+        finally:
+            with self.lock:
+                self.running.discard(p.pid)
+        if self.why:
+            raise Stopped()
+        return subprocess.CompletedProcess(args, p.returncode, out, err)
+
+    def git(self, repo, *args):
+        return self.tool(["git", "-C", repo] + list(args))
+
+    def check(self, cmd, cwd, timeout):
+        """Runs one check to its end. Returns (passed, last lines of output, seconds).
+        Raises Stopped when the run was stopped before it ended."""
+        with self.lock:
+            if self.why:
+                raise Stopped()
+            out = tempfile.TemporaryFile()
+            p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, start_new_session=hasattr(os, "setsid"))
+            self.running.add(p.pid)
+        began, timed_out = self.time.monotonic(), False
+        try:
+            try:
+                p.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+            if hasattr(os, "killpg"):
+                end_tree(p.pid)  # all of it on a timeout; otherwise whatever it left running
+            elif timed_out:
+                p.kill()
+            p.wait()
+        finally:
+            with self.lock:
+                self.running.discard(p.pid)
+        took = self.time.monotonic() - began
+        if self.why:
+            out.close()
+            raise Stopped()
+        if timed_out:
+            out.close()
+            return False, "timed out after %ds" % timeout, took
+        out.seek(0)
+        text = out.read().decode("utf-8", "replace")
+        out.close()
+        return p.returncode == 0, "\n".join(text.strip().splitlines()[-8:]), took
 
 
 def patch_repo(path, req):
@@ -646,12 +814,23 @@ def cache_root():
     return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "estack")
 
 
+def repo_key(path):
+    """One name for a repository whichever of its worktrees `path` is in."""
+    import hashlib
+    r = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = r.stdout.strip() if r.returncode == 0 else ""
+    base = common if os.path.isabs(common) and os.path.isdir(common) else path
+    return hashlib.sha1(os.path.realpath(base).encode()).hexdigest()[:10]
+
+
 class Lane:
     """One throwaway copy of one repo, at the commit checked out in the repo's folder."""
 
-    def __init__(self, path, src, sha, copy, keep):
+    def __init__(self, path, src, sha, copy, keep, ctl=None):
         self.path, self.src, self.sha, self.copy, self.keep = path, src, sha, copy, keep
         self.lock = None
+        self.git = ctl.git if ctl else git  # through the run's control, a stop ends these too
+        self.ctl = ctl
 
     def take(self):
         """Locks the lane for this run; False when another run holds it."""
@@ -676,13 +855,17 @@ class Lane:
         """Makes the lane hold exactly the commit, keeping ignored files (build output). Returns an error or None."""
         if self.copy:
             shutil.rmtree(self.path, ignore_errors=True)
+            if self.ctl and os.name == "posix":
+                os.makedirs(self.path, exist_ok=True)
+                r = self.ctl.tool(["cp", "-R", "-P", "-p", os.path.join(self.src, "."), self.path])
+                return None if r.returncode == 0 else (r.stderr.strip().splitlines() or ["cp failed"])[-1]
             shutil.copytree(self.src, self.path, symlinks=True)
             return None
         if not os.path.isdir(os.path.join(self.path, ".git")):
             shutil.rmtree(self.path, ignore_errors=True)
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            common = git(self.src, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-            r = git(os.path.dirname(self.path) or ".", "clone", "--quiet", "--shared", "--no-checkout",
+            common = self.git(self.src, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+            r = self.git(os.path.dirname(self.path) or ".", "clone", "--quiet", "--shared", "--no-checkout",
                     common or self.src, self.path)
             if r.returncode != 0:
                 return r.stderr.strip()
@@ -691,14 +874,14 @@ class Lane:
     def reset(self):
         if self.copy:
             return self.prepare()
-        r = git(self.path, "checkout", "--quiet", "--detach", "--force", self.sha)
+        r = self.git(self.path, "checkout", "--quiet", "--detach", "--force", self.sha)
         if r.returncode != 0:  # the object is not reachable from this lane any more: start it again
             shutil.rmtree(self.path, ignore_errors=True)
             if os.path.isdir(self.path):
                 return "could not remove %s" % self.path
             return self.prepare()
-        git(self.path, "clean", "-fdq")
-        if git(self.path, "status", "--porcelain").stdout.strip():
+        self.git(self.path, "clean", "-fdq")
+        if self.git(self.path, "status", "--porcelain").stdout.strip():
             return "%s still differs from %s after a reset" % (self.path, self.sha[:12])
         return None
 
@@ -710,48 +893,476 @@ class Lane:
             self.lock = None
 
 
-def cmd_violations(home, args):
+# ----- what earlier runs found: results and times, kept in the cache folder -----
+
+def results_file(home):
+    return os.path.join(cache_root(), "violations", "results-%s.json" % repo_key(home.path))
+
+
+def load_results(home):
+    try:
+        with open(results_file(home), encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        doc = {}
+    if not isinstance(doc, dict):
+        doc = {}
+    for k in ("patches", "checks"):
+        if not isinstance(doc.get(k), dict):
+            doc[k] = {}
+    return doc
+
+
+def save_results(home, patches, checks):
+    """Adds this run's results to the file. Returns an error or None."""
+    if not patches and not checks:
+        return None
+    path = results_file(home)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        hold = open(path + ".lock", "w")
+        try:
+            import fcntl
+            import time
+            for tries in range(30):  # two runs ending together: one waits for the other, but not for long
+                try:
+                    fcntl.flock(hold, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if tries == 29:
+                        hold.close()
+                        return "another run has held %s.lock for 3 s" % path
+                    time.sleep(0.1)
+        except ImportError:
+            pass
+        doc = load_results(home)
+        doc["patches"].update(patches)
+        doc["checks"].update(checks)
+        tmp = "%s.%d.tmp" % (path, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(doc, f, indent=0, sort_keys=True)
+        os.replace(tmp, path)
+        hold.close()
+    except OSError as ex:
+        return str(ex)
+    return None
+
+
+def req_checks(req, repo):
+    """The requirement's named checks that can try a patch in this repo, in order."""
+    return [e for e in req.get("enforced_by") or []
+            if isinstance(e, dict) and e.get("level") in ("test", "measurement") and e.get("run")
+            and e.get("repo") == repo]
+
+
+def result_key(patch, req, checks):
+    """Names a result by what it is a result of: the patch's content, the requirement and its checks.
+    An edited patch, or a requirement whose checks changed, has no result until it runs again."""
     import hashlib
+    h = hashlib.sha1()
+    with open(patch, "rb") as f:
+        h.update(f.read())
+    h.update(("\0%s\0%s" % (req["id"], json.dumps(
+        [[e["run"], e.get("alone") is True] + ([e["inputs"]] if e.get("inputs") else []) for e in checks]))).encode())
+    return h.hexdigest()
+
+
+def glob_regex(pattern):
+    """A git glob pathspec as a regular expression: `*` and `?` stay inside one path segment, `**` crosses folders."""
+    out, i = "", 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**/", i) and (i == 0 or pattern[i - 1] == "/"):
+            out, i = out + "(?:.*/)?", i + 3
+        elif pattern.startswith("**", i) and (i == 0 or pattern[i - 1] == "/") and i + 2 == len(pattern):
+            out, i = out + ".*", i + 2
+        elif c == "*":
+            out, i = out + "[^/]*", i + 1
+        elif c == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(c), i + 1
+    return re.compile("^" + out.rstrip("/") + "(?:/.*)?$")  # a folder stands for everything under it
+
+
+def unquote_path(name):
+    """A file name as git writes it in a patch: quoted, with escapes, when it has unusual characters."""
+    name = name.split("\t")[0].strip()
+    if len(name) < 2 or not (name.startswith('"') and name.endswith('"')):
+        return name
+    out, i, body = bytearray(), 0, name[1:-1]
+    simple = {"n": 10, "t": 9, "r": 13, "a": 7, "b": 8, "f": 12, "v": 11, '"': 34, "\\": 92}
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body):
+            if body[i + 1] in simple:
+                out.append(simple[body[i + 1]])
+                i += 2
+                continue
+            m = re.match(r"[0-7]{1,3}", body[i + 1:])
+            if m:
+                out.append(int(m.group(0), 8) & 255)
+                i += 1 + len(m.group(0))
+                continue
+        out += c.encode("utf-8")
+        i += 1
+    return out.decode("utf-8", "replace")
+
+
+def patch_files(path):
+    """Every file a patch touches: changed, added, deleted, moved from or to, or only given another mode."""
+    out = set()
+
+    def add(name, prefix):
+        name = unquote_path(name)
+        if name and name != "/dev/null":
+            out.add(name[len(prefix):] if name.startswith(prefix) else name)
+
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if line.startswith("diff --git "):
+                rest = line[len("diff --git "):]
+                m = re.match(r'^("(?:[^"\\]|\\.)*"|\S+) ("(?:[^"\\]|\\.)*"|\S+)$', rest)
+                if m:
+                    add(m.group(1), "a/")
+                    add(m.group(2), "b/")
+                else:  # names with spaces are not quoted: the two halves are the same name
+                    half = (len(rest) - 1) // 2
+                    if rest[:half][2:] == rest[half + 1:][2:]:
+                        add(rest[:half], "a/")
+                    else:
+                        m = re.match(r"^a/(.+) b/(.+)$", rest)
+                        if m:
+                            out.update(m.groups())
+            elif line.startswith("--- "):
+                add(line[4:], "a/")
+            elif line.startswith("+++ "):
+                add(line[4:], "b/")
+            else:
+                m = re.match(r"^(?:rename|copy) (?:from|to) (.*)$", line)
+                if m:
+                    add(m.group(1), "")
+    return sorted(out)
+
+
+def reads(check, files):
+    """Whether a check's result can depend on any of the files: yes unless it names inputs and none matches."""
+    pats = check.get("inputs")
+    if not pats or not files:
+        return True
+    regs = [glob_regex(p) for p in pats]
+    return any(r.match(f) for f in files for r in regs)
+
+
+def check_key(repo, run):
+    import hashlib
+    return hashlib.sha1(("%s\0%s" % (repo, run)).encode()).hexdigest()
+
+
+def patches_of(home, req):
+    d = os.path.join(home.path, "violations", req["id"])
+    return [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith(".patch")] if os.path.isdir(d) else []
+
+
+# ----- which requirements changed -----
+
+def base_commit(repo_dir, base):
+    """The merge base of HEAD with `base`, or with the repo's main branch: of `main` and `origin/main`
+    (then `master`), the one whose merge base is nearest to HEAD. Returns (sha, ref) or (None, why)."""
+    best = None
+    for ref in ([base] if base else ["main", "origin/main", "master", "origin/master"]):
+        if git(repo_dir, "rev-parse", "--verify", "--quiet", ref + "^{commit}").returncode != 0:
+            continue
+        mb = git(repo_dir, "merge-base", "HEAD", ref)
+        if mb.returncode != 0 or not mb.stdout.strip():
+            continue
+        n = git(repo_dir, "rev-list", "--count", "%s..HEAD" % mb.stdout.strip()).stdout.strip()
+        n = int(n) if n.isdigit() else 0
+        if best is None or n < best[0]:
+            best = (n, mb.stdout.strip(), ref)
+        if base is None and ref == "origin/main" and best:
+            break  # master is only looked at when there is no main
+    if best:
+        return best[1], best[2]
+    if base:
+        return None, "%s: no commit `%s` to compare with (requirement ids cannot be given with --changed)" % (repo_dir, base)
+    return None, "%s: no main or master branch to compare with; name a base: --changed <commit>" % repo_dir
+
+
+def changed_files(repo_dir, sha, specs, keep_deleted=True):
+    """Files under the pathspecs that differ from `sha` in the working folder, untracked ones included."""
+    out = []
+    r = git(repo_dir, "diff", "--name-status", "--no-renames", "--relative", sha, "--", *specs)
+    for line in r.stdout.splitlines():
+        status, _, name = line.partition("\t")
+        if name and (keep_deleted or not status.startswith("D")):
+            out.append(name)
+    r = git(repo_dir, "ls-files", "--others", "--exclude-standard", "--", *specs)
+    return out + [n for n in r.stdout.splitlines() if n]
+
+
+def changed_requirements(home, base):
+    """{requirement id: why} for the requirements whose code, named tests or patch files changed since
+    the base. Returns (dict, base description, error)."""
+    bases, why, said = {}, {}, []
+
+    def base_of(d):
+        if d not in bases:
+            bases[d] = base_commit(d, base)
+            if bases[d][0]:
+                said.append("%s (%s)" % (bases[d][0][:10], bases[d][1]))
+        return bases[d]
+
+    home_is_repo = git(home.path, "rev-parse", "--git-dir").returncode == 0
+    was = None  # each requirement's checks at the base: a changed check counts as a change
+    if home_is_repo:
+        sha, err = base_of(home.path)
+        if not sha:
+            return None, None, err
+        try:
+            old = json.loads(git(home.path, "show", "%s:./requirements.json" % sha).stdout)
+            was = {r["id"]: r.get("enforced_by") or [] for r in old if isinstance(r, dict) and "id" in r}
+        except (ValueError, TypeError):
+            was = None
+    for req in home.reqs:
+        found = []
+        if was is not None and was.get(req["id"]) != (req.get("enforced_by") or []):
+            found.append("its checks in requirements.json")
+        for repo in req.get("repos") or []:
+            d = home.repo_dir(repo)
+            if not d:
+                continue
+            sha, err = base_of(d)
+            if not sha:
+                return None, None, err
+            pats = home.code_patterns(req, repo)
+            specs = [":(glob)" + p for p in pats] if pats else ["."]
+            if not pats and os.path.realpath(d) == os.path.realpath(home.path):
+                specs += [":(exclude)" + t for t in TRACKING]  # the whole repo, but not the tracking files
+            found += changed_files(d, sha, specs)
+            tests = sorted({e["path"] for e in req.get("enforced_by") or []
+                            if isinstance(e, dict) and e.get("repo") == repo and isinstance(e.get("path"), str)})
+            if tests:
+                found += changed_files(d, sha, [":(literal)" + t for t in tests])
+        if home_is_repo and os.path.isdir(os.path.join(home.path, "violations", req["id"])):
+            sha, err = base_of(home.path)
+            if not sha:
+                return None, None, err
+            found += [f for f in changed_files(home.path, sha, ["violations/%s" % req["id"]], keep_deleted=False)
+                      if f.endswith(".patch")]
+        if found:
+            seen = []
+            for f in found:
+                if f not in seen:
+                    seen.append(f)
+            why[req["id"]] = seen[0] + (" and %d more" % (len(seen) - 1) if len(seen) > 1 else "")
+    return why, ", ".join(dict.fromkeys(said)) or "the base", None
+
+
+# ----- duplicates: a report from results, never a guess -----
+
+def patch_lines(path):
+    """What a patch changes, as a set of (file, original line number) for each line it removes or
+    replaces, and (file, 'after N') for lines it only inserts after original line N."""
+    out, file, old, block_removed, block_added, block_at = set(), None, 0, [], 0, 0
+    in_hunk = False
+
+    def close():
+        nonlocal block_removed, block_added
+        if block_removed:
+            out.update((file, n) for n in block_removed)
+        elif block_added:
+            out.add((file, "after %d" % block_at))
+        block_removed, block_added = [], 0
+
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if line.startswith("diff --git "):
+                close()
+                in_hunk = False
+            elif not in_hunk and line.startswith("--- "):
+                name = line[4:].split("\t")[0].strip()
+                file = None if name == "/dev/null" else re.sub(r"^a/", "", name)
+            elif not in_hunk and line.startswith("+++ "):
+                name = line[4:].split("\t")[0].strip()
+                if file is None and name != "/dev/null":
+                    file = re.sub(r"^b/", "", name)
+            elif line.startswith("@@"):
+                close()
+                m = re.match(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@", line)
+                if not m:
+                    in_hunk = False
+                    continue
+                in_hunk = True
+                old = int(m.group(1)) + (1 if m.group(2) == "0" else 0)
+            elif in_hunk and line.startswith("-"):
+                if not block_removed and not block_added:
+                    block_at = old - 1
+                block_removed.append(old)
+                old += 1
+            elif in_hunk and line.startswith("+"):
+                if not block_removed and not block_added:
+                    block_at = old - 1
+                block_added += 1
+            elif in_hunk and line.startswith("\\"):
+                pass
+            elif in_hunk:
+                close()
+                old += 1
+    close()
+    return frozenset(out)
+
+
+def lines_text(lines):
+    """`file:12-14,20` for each file of a patch_lines() set."""
+    by_file = {}
+    for file, n in lines:
+        by_file.setdefault(file, []).append(n)
+    parts = []
+    for file in sorted(by_file, key=str):
+        nums = sorted(n for n in by_file[file] if isinstance(n, int))
+        spans, i = [], 0
+        while i < len(nums):
+            j = i
+            while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+                j += 1
+            spans.append(str(nums[i]) if i == j else "%d-%d" % (nums[i], nums[j]))
+            i = j + 1
+        spans += sorted(n for n in by_file[file] if not isinstance(n, int))
+        parts.append("%s:%s" % (file, ",".join(spans)))
+    return " ".join(parts)
+
+
+def cmd_duplicates(home, args):
+    for i in args.ids:
+        if i not in home.by_id:
+            print("FAIL: no requirement %s" % i)
+            return 1
+    store = load_results(home)["patches"]
+    heads = {}
+    looked, repeats, missing, other = 0, 0, 0, 0
+    per_req = []
+    for req in home.reqs:
+        if args.ids and req["id"] not in args.ids:
+            continue
+        if args.security and not req.get("security"):
+            continue
+        patches = patches_of(home, req)
+        if not patches:
+            continue
+        groups, order, mine_repeats = {}, [], 0
+        for patch in patches:
+            rel = os.path.relpath(patch, home.path)
+            looked += 1
+            repo = patch_repo(patch, req)
+            rec = store.get(result_key(patch, req, req_checks(req, repo)))
+            if repo not in heads:
+                d = home.repo_dir(repo) if repo else None
+                heads[repo] = git(d, "rev-parse", "HEAD").stdout.strip() if d else None
+            if (not isinstance(rec, dict) or rec.get("kind") not in ("killed", "survived", "broken")
+                    or not rec.get("commit") or rec.get("commit") != heads[repo]):
+                print("NO RESULT: %s: not run at this commit since it or its requirement's checks last changed; run "
+                      "`scripts/estack violations %s` first" % (rel, req["id"]))
+                missing += 1
+                continue
+            if rec["kind"] != "killed" or not rec.get("killer"):
+                other += 1  # a survivor or a broken patch is a finding, never a duplicate
+                continue
+            k = (patch_lines(patch), rec["killer"])
+            if not k[0]:
+                continue
+            if k not in groups:
+                groups[k] = []
+                order.append(k)
+            groups[k].append(rel)
+        for k in order:
+            if len(groups[k]) < 2:
+                continue
+            print("DUPLICATES: %s %s killed by `%s`" % (req["id"], lines_text(k[0]), k[1]))
+            print("  keep   %s" % groups[k][0])
+            for rel in groups[k][1:]:
+                print("  repeat %s" % rel)
+                mine_repeats += 1
+        repeats += mine_repeats
+        if mine_repeats:
+            per_req.append("  %s: %d of %d repeat another%s" % (
+                req["id"], mine_repeats, len(patches),
+                " (more than half: ask before removing them)" if mine_repeats * 2 > len(patches) else ""))
+    for line in per_req:
+        print(line)
+    print("duplicates: %d patches repeat another, of %d looked at%s%s. Nothing was run or removed." % (
+        repeats, looked, (", %d with no result" % missing) if missing else "",
+        (", %d survived or broken (never duplicates)" % other) if other else ""))
+    return 0
+
+
+def cmd_violations(home, args):
+    import signal
     import threading
     import time
 
-    vdir = os.path.join(home.path, "violations")
+    if args.duplicates:
+        return cmd_duplicates(home, args)
+    changed = None
+    if args.changed is not None:
+        changed, since, err = changed_requirements(home, None if args.changed is True else args.changed)
+        if err:
+            print("FAIL: " + err)
+            return 2
     wanted = []
     for r in home.reqs:
         if args.ids and r["id"] not in args.ids:
             continue
         if args.security and not r.get("security"):
             continue
-        d = os.path.join(vdir, r["id"])
-        patches = sorted(f for f in os.listdir(d) if f.endswith(".patch")) if os.path.isdir(d) else []
+        if changed is not None and r["id"] not in changed:
+            continue
+        patches = patches_of(home, r)
         if patches:
-            wanted.append((r, [os.path.join(d, f) for f in patches]))
-        elif args.ids or (args.security and r.get("security")):
+            wanted.append((r, patches))
+        elif args.ids or (args.security and r.get("security") and changed is None):
             print("NO VIOLATIONS: %s has no patches in violations/%s/" % (r["id"], r["id"]))
     for i in args.ids:
         if i not in home.by_id:
             print("FAIL: no requirement %s" % i)
             return 1
+    if changed is not None:
+        for r, patches in wanted:
+            print("CHANGED: %s (%s): %d patches" % (r["id"], changed[r["id"]], len(patches)))
+        if not wanted:
+            print("violations: nothing changed since %s in a requirement that has patches; nothing to run" % since)
+            return 0
     if not wanted:
         print("violations: nothing to run")
         return 0
-    started = time.time()
     jobs = max(1, args.jobs or default_jobs())
+    ctl = Control(args.limit)
+    store = load_results(home)
+    heads = {}
+
+    def head(repo):
+        if repo not in heads:
+            d = home.repo_dir(repo)
+            heads[repo] = git(d, "rev-parse", "HEAD").stdout.strip() if d else None
+        return heads[repo]
 
     # Every patch, in the order a one-at-a-time run takes them. An item's result is a list of lines,
     # its kind (killed, survived, broken) and, while it runs, which of its checks failed first.
     items = []
     for req, patches in wanted:
-        checks = [e for e in req.get("enforced_by") or []
-                  if isinstance(e, dict) and e.get("level") in ("test", "measurement") and e.get("run")]
         for patch in patches:
             rel = os.path.relpath(patch, home.path)
             repo = patch_repo(patch, req)
             it = {"req": req, "patch": patch, "rel": rel, "repo": repo, "kind": None, "lines": [],
-                  "fail": None, "tail": ""}
+                  "fail": None, "tail": "", "s": 0.0, "alone_s": 0.0, "record": True}
             items.append(it)
-            mine = [e for e in checks if e.get("repo") == repo]
+            mine = req_checks(req, repo)
             it["checks"] = mine
+            it["key"] = result_key(patch, req, mine)
+            # Checks that name their inputs are not run for a patch that touches none of them.
+            files = patch_files(patch)
+            it["skip"] = set() if args.every_check else {i for i, e in enumerate(mine) if not reads(e, files)}
             if not repo or repo not in home.repos:
                 it["lines"].append("BROKEN: %s: can't tell which repo it is for; make its first line '# repo: <name>'" % rel)
                 it["kind"] = "broken"
@@ -761,6 +1372,24 @@ def cmd_violations(home, args):
             elif not home.repo_dir(repo):
                 it["lines"].append("BROKEN: %s: could not make a throwaway copy of %s" % (rel, repo))
                 it["kind"] = "broken"
+                it["record"] = False
+            elif mine and len(it["skip"]) == len(mine):
+                it["lines"].append("SURVIVED: %s: no named check reads the files it changes (%s), going by the "
+                                   "inputs each check of %s names; --every-check runs them all the same"
+                                   % (rel, ", ".join(files), req["id"]))
+                it["kind"] = "survived"
+            elif args.rest:
+                # A result recorded at this commit stands: the patch is not tried again.
+                rec = store["patches"].get(it["key"])
+                if (isinstance(rec, dict) and rec.get("kind") in ("killed", "survived")
+                        and rec.get("timeout") == args.timeout and rec.get("commit") and rec.get("commit") == head(repo) and not rec.get("copy")
+                        and bool(rec.get("every")) == bool(args.every_check)
+                        and isinstance(rec.get("lines"), list) and rec["lines"]):
+                    first, _, more = str(rec["lines"][0]).partition("\n")
+                    it["lines"] = ["%s (recorded earlier, %s; not tried again)" % (first, rec.get("at") or "no date")
+                                   + ("\n" + more if more else "")] + [str(x) for x in rec["lines"][1:]]
+                    it["kind"] = rec["kind"]
+                    it["record"] = False
 
     # The lanes: per worker, one per repo, made when first needed.
     repos = sorted({it["repo"] for it in items if it["kind"] is None})
@@ -776,11 +1405,10 @@ def cmd_violations(home, args):
     for repo in repos:
         src = home.repo_dir(repo)
         if keep:
-            key = hashlib.sha1(os.path.realpath(src).encode()).hexdigest()[:10]
-            bases[repo] = os.path.join(cache_root(), "violations", "%s-%s" % (repo, key))
+            bases[repo] = os.path.join(cache_root(), "violations", "%s-%s" % (repo, repo_key(src)))
         else:
             bases[repo] = os.path.join(tmp, repo)
-    shas = {repo: git(home.repo_dir(repo), "rev-parse", "HEAD").stdout.strip() for repo in repos}
+    shas = {repo: head(repo) for repo in repos}
     lanes, lanes_lock, next_index = {}, threading.Lock(), {}
 
     def lane_for(worker, repo):
@@ -792,13 +1420,18 @@ def cmd_violations(home, args):
             while True:
                 n = next_index.get(repo, 0)
                 next_index[repo] = n + 1
-                lane = Lane(os.path.join(bases[repo], "lane-%d" % n), home.repo_dir(repo), shas[repo], args.copy, keep)
+                lane = Lane(os.path.join(bases[repo], "lane-%d" % n), home.repo_dir(repo), shas[repo], args.copy, keep, ctl)
                 if lane.take():
                     break
                 if n > 64:
                     lanes[key] = "every warm copy of %s is held by another run" % repo
                     return lanes[key]
-        e = lane.prepare()
+        try:
+            e = lane.prepare()
+        except Stopped:
+            lanes[key] = "the run was stopped while this copy was being made"
+            lane.release()
+            raise
         lanes[key] = lane if e is None else (lane.release() or e)
         return lanes[key]
 
@@ -814,13 +1447,17 @@ def cmd_violations(home, args):
         def work(i):
             while True:
                 with qlock:
-                    if not queue:
+                    if not queue or ctl.why:
                         return
                     t = queue.pop()
                 try:
                     fn(t, i)
+                except Stopped:
+                    return
                 except Exception as ex:  # noqa: BLE001 - reported after the threads stop
                     errors.append(ex)
+                    with qlock:
+                        del queue[:]
                     return
 
         threads = [threading.Thread(target=work, args=(i,)) for i in range(width)]
@@ -848,46 +1485,180 @@ def cmd_violations(home, args):
     def alone(e):
         return e.get("alone") is True
 
-    try:
+    # Times: what each lane spent on patches alongside the others, and each alone check, which is
+    # the part more lanes do not shorten.
+    lane_time, alone_time, real = {}, {}, {"s": 0.0, "n": 0}
+    time_lock = threading.Lock()
+    check_times = {}
+
+    def add_alone(run, took):
+        with time_lock:
+            t = alone_time.setdefault(run, [0.0, 0])
+            t[0] += took
+            t[1] += 1
+
+    todo = [it for it in items if it["kind"] is None]
+    def run_for(it):
+        """The checks this patch is tried against, with their place in the requirement's order."""
+        return [(i, e) for i, e in enumerate(it["checks"]) if i not in it["skip"]]
+
+    keys = []
+    for it in todo:
+        for _, e in run_for(it):
+            k = (it["repo"], e["run"])
+            if k not in keys:
+                keys.append(k)
+    alone_runs = {(it["repo"], e["run"]) for it in todo for _, e in run_for(it) if alone(e)}
+    skipped = sum(len(it["skip"]) for it in items)
+
+    def estimate():
+        known = [store["patches"].get(it["key"]) for it in todo]
+        have = [k for k in known if isinstance(k, dict) and isinstance(k.get("s"), (int, float))]
+        if not have:
+            return None, len(todo)
+        mean_s = sum(k["s"] for k in have) / len(have)
+        mean_a = sum(k.get("alone_s") or 0 for k in have) / len(have)
+        timed = [k if k in have else None for k in known]
+        par = [k["s"] if k else mean_s for k in timed]
+        alone_s = sum((k.get("alone_s") or 0) if k else mean_a for k in timed)
+        width = min(jobs, len(todo))
+        first = [(store["checks"].get(check_key(*k)) or {}).get("s") or 0 for k in keys]
+        first_par = [s for k, s in zip(keys, first) if k not in alone_runs]
+        first_alone = sum(s for k, s in zip(keys, first) if k in alone_runs)
+        total = (max(sum(first_par) / max(1, min(jobs, len(first_par))), max(first_par or [0])) + first_alone
+                 + max(sum(par) / width, max(par)) + alone_s)
+        return total, len(todo) - len(have)
+
+    signals = {}
+    failure = []
+
+    def on_signal(num, _frame):
+        name = signal.Signals(num).name
+        threading.Thread(target=ctl.stop, args=(name,)).start()
+
+    def finish():
+        """Prints what is left to print, the times and the last line; records the results. Returns the exit code."""
+        flush()
+        took = ctl.elapsed()
+        not_run = []
+        ended = ("Its checks were ended, each with its process group and the processes found under it "
+                 "(one that detached itself from both is not found). What finished before the stop:")
+        if ctl.why:
+            if ctl.why == "limit":
+                print("STOPPED: the run passed its limit of %d s (stopped after %d s). %s"
+                      % (ctl.limit, round(ctl.stopped_at), ended), flush=True)
+            elif ctl.why == "error":
+                print("STOPPED: the run ended on an error after %d s: %s. %s"
+                      % (round(ctl.stopped_at), failure[0] if failure else "unknown", ended), flush=True)
+            else:
+                print("STOPPED: the run was ended by %s after %d s. %s"
+                      % (ctl.why, round(ctl.stopped_at), ended), flush=True)
+            for it in items[printed["n"]:]:
+                if it["kind"]:
+                    for line in it["lines"]:
+                        print(line)
+                    counts[it["kind"]] += 1
+                else:
+                    print("NOT RUN: %s" % it["rel"])
+                    not_run.append(it)
+            printed["n"] = len(items)
+        if todo or skipped:
+            print("Times:")
+            print("  on the real code: %d s, %d checks (copies made or reset first)" % (round(real["s"]), real["n"]))
+            for w in sorted(lane_time):
+                print("  lane %d: %d s, %d patches" % (w, round(lane_time[w][0]), lane_time[w][1]))
+            for run in sorted(alone_time):
+                print("  alone `%s`: %d s, %d runs" % (run, round(alone_time[run][0]), alone_time[run][1]))
+            if skipped:
+                print("  skipped: %d check runs whose inputs the patch does not touch" % skipped)
+            print("  total: %d s of %d s" % (round(took), ctl.limit))
+        when = time.strftime("%Y-%m-%dT%H:%M:%S")
+        done = {it["key"]: {"patch": it["rel"], "req": it["req"]["id"], "kind": it["kind"],
+                            "killer": it["checks"][it["fail"]]["run"] if it["kind"] == "killed" else None,
+                            "s": round(it["s"], 2), "alone_s": round(it["alone_s"], 2),
+                            "commit": shas.get(it["repo"]), "at": when, "lines": it["lines"],
+                            "copy": bool(args.copy), "every": bool(args.every_check),
+                            "timeout": args.timeout}
+                for it in items if it["kind"] and it["record"]}
+        err = save_results(home, done, check_times)
+        if err:
+            print("NOTE: this run's results were not recorded (%s), so --duplicates and the next estimate "
+                  "cannot use them" % err)
+        tally = "%(killed)d killed, %(survived)d survived, %(broken)d broken" % counts
+        if ctl.why:
+            ids = list(dict.fromkeys(it["req"]["id"] for it in not_run))
+            print("violations: STOPPED %s: %s, %d not run (%d s)%s" % (
+                ("at the limit of %d s" % ctl.limit) if ctl.why == "limit"
+                else "by an error" if ctl.why == "error" else "by " + ctl.why,
+                tally, len(not_run), round(took),
+                (". This is not a result for the patches that did not run; run them a requirement at a time: "
+                 "scripts/estack violations " + " ".join(ids)) if ids else ""))
+            if ctl.why == "limit":
+                return 124
+            if ctl.why == "error":
+                return 1
+            return 128 + getattr(signal.Signals, ctl.why, signal.SIGTERM).value
+        print("violations: %s (%d s)" % (tally, round(took)))
+        return 1 if counts["survived"] or counts["broken"] else 0
+
+    def run():
         if repos:
-            print("violations: %d patches, %d at a time, in %s copies of %s%s" % (
-                sum(1 for it in items if it["kind"] is None), jobs, "warm" if keep else "fresh",
-                ", ".join(repos), (" (kept in %s)" % os.path.join(cache_root(), "violations")) if keep else ""),
-                flush=True)
+            print("violations: %d patches, %d at a time, in %s copies of %s%s; limit %d s" % (
+                len(todo), jobs, "warm" if keep else "fresh", ", ".join(repos),
+                (" (kept in %s)" % os.path.join(cache_root(), "violations")) if keep else "", ctl.limit), flush=True)
+            est, untimed = estimate()
+            if est is None:
+                print("estimate: no estimate: no earlier run has timed these %d patches, and their number "
+                      "says little" % len(todo), flush=True)
+            else:
+                print("estimate: about %d s with warm copies, from the times of earlier runs%s%s" % (
+                    round(est), (" (%d of %d patches never timed: taken as the average)" % (untimed, len(todo)))
+                    if untimed else "",
+                    ("; that is over the limit of %d s, where the run will be stopped: name fewer "
+                     "requirements" % ctl.limit) if est > ctl.limit else ""), flush=True)
 
         # 1. Each named check on the real code: in parallel, then the alone ones with nothing else running.
         baseline = {}
-        keys = []
-        for it in items:
-            if it["kind"] is None:
-                for e in it["checks"]:
-                    k = (it["repo"], e["run"])
-                    if k not in keys:
-                        keys.append(k)
-        alone_runs = {(it["repo"], e["run"]) for it in items if it["kind"] is None for e in it["checks"] if alone(e)}
+        began = time.monotonic()
 
         def run_baseline(k, w=0):
             lane = lane_for(w, k[0])
-            baseline[k] = (None, lane) if isinstance(lane, str) else run_check(k[1], lane.path, args.timeout)
+            if isinstance(lane, str):
+                baseline[k] = (None, lane)
+                return
+            passed, tail, took = ctl.check(k[1], lane.path, args.timeout)
+            baseline[k] = (passed, tail)
+            with time_lock:
+                real["n"] += 1
+                if passed:
+                    check_times[check_key(*k)] = {"s": round(took, 2), "alone": k in alone_runs}
+            if k in alone_runs:
+                add_alone(k[1], took)
 
         parallel(run_baseline, [k for k in keys if k not in alone_runs], jobs)
         for k in keys:
-            if k in alone_runs:
-                run_baseline(k)
+            if k in alone_runs and not ctl.why:
+                try:
+                    run_baseline(k)
+                except Stopped:
+                    pass
+        real["s"] = time.monotonic() - began
+        if ctl.why:
+            return
 
-        for it in items:
-            if it["kind"] is None:
-                bad = [e for e in it["checks"] if not baseline[(it["repo"], e["run"])][0]]
-                nocopy = [baseline[(it["repo"], e["run"])][1] for e in bad if baseline[(it["repo"], e["run"])][0] is None]
-                if nocopy:
-                    it["lines"].append("BROKEN: %s: could not make a throwaway copy of %s: %s" % (it["rel"], it["repo"], nocopy[0]))
-                    bad = []
-                    it["kind"] = "broken"
-                for e in bad:
-                    it["lines"].append("BROKEN: %s: `%s` fails on the real code, so it proves nothing here\n%s"
-                                       % (it["rel"], e["run"], baseline[(it["repo"], e["run"])][1]))
-                if bad:
-                    it["kind"] = "broken"
+        for it in todo:
+            bad = [e for _, e in run_for(it) if not baseline[(it["repo"], e["run"])][0]]
+            nocopy = [baseline[(it["repo"], e["run"])][1] for e in bad if baseline[(it["repo"], e["run"])][0] is None]
+            if nocopy:
+                it["lines"].append("BROKEN: %s: could not make a throwaway copy of %s: %s" % (it["rel"], it["repo"], nocopy[0]))
+                bad = []
+                it["kind"] = "broken"
+                it["record"] = False
+            for e in bad:
+                it["lines"].append("BROKEN: %s: `%s` fails on the real code, so it proves nothing here\n%s"
+                                   % (it["rel"], e["run"], baseline[(it["repo"], e["run"])][1]))
+            if bad:
+                it["kind"] = "broken"
         flush()
 
         def try_patch(it, which, w=0):
@@ -897,25 +1668,30 @@ def cmd_violations(home, args):
             if isinstance(lane, str):
                 it["lines"].append("BROKEN: %s: could not make a throwaway copy of %s: %s" % (it["rel"], it["repo"], lane))
                 it["kind"] = "broken"
+                it["record"] = False
                 return
-            a = git(lane.path, "apply", "--whitespace=nowarn", it["patch"])
+            a = ctl.git(lane.path, "apply", "--whitespace=nowarn", it["patch"])
             if a.returncode != 0:
                 it["lines"].append("BROKEN: %s does not apply any more; write it again from the requirement\n%s"
                                    % (it["rel"], a.stderr.strip()))
                 it["kind"] = "broken"
                 return
             try:
-                for i, e in enumerate(it["checks"]):
+                for i, e in run_for(it):
                     if it["fail"] is not None and i >= it["fail"]:
                         break
                     if not which(e):
                         continue
-                    passed, tail = run_check(e["run"], lane.path, args.timeout)
+                    passed, tail, took = ctl.check(e["run"], lane.path, args.timeout)
+                    if alone(e):
+                        add_alone(e["run"], took)
                     if not passed:
                         it["fail"], it["tail"] = i, tail
                         break
             finally:
-                if git(lane.path, "apply", "-R", "--whitespace=nowarn", it["patch"]).returncode != 0 \
+                if ctl.why:
+                    pass  # stopped: the lane is put back to its commit when it is next used
+                elif git(lane.path, "apply", "-R", "--whitespace=nowarn", it["patch"]).returncode != 0 \
                         or git(lane.path, "status", "--porcelain").stdout.strip():
                     err = lane.reset()  # the run changed the patched files: put the lane back
                     if err:
@@ -937,11 +1713,20 @@ def cmd_violations(home, args):
 
         def needs_alone(it):
             stop = it["fail"] if it["fail"] is not None else len(it["checks"])
-            return any(alone(e) for e in it["checks"][:stop])
+            return any(alone(e) for i, e in run_for(it) if i < stop)
 
         # 2. Every patch against its checks that may run alongside others.
         def phase_two(it, w):
-            try_patch(it, lambda e: not alone(e), w)
+            began = time.monotonic()
+            try:
+                try_patch(it, lambda e: not alone(e), w)
+            finally:
+                took = time.monotonic() - began
+                it["s"] += took
+                with time_lock:
+                    t = lane_time.setdefault(w, [0.0, 0])
+                    t[0] += took
+                    t[1] += 1
             if not needs_alone(it):
                 settle(it)
             flush()
@@ -952,20 +1737,48 @@ def cmd_violations(home, args):
         #    only checks that come before the first failure so far, so the killer is the one a
         #    one-at-a-time run names.
         for it in items:
+            if ctl.why:
+                return
             if it["kind"] is None:
-                try_patch(it, alone)
+                began = time.monotonic()
+                try:
+                    try_patch(it, alone)
+                except Stopped:
+                    return
+                it["alone_s"] += time.monotonic() - began
                 settle(it)
                 flush()
+
+    timer = threading.Timer(ctl.limit, ctl.stop, args=("limit",))
+    timer.daemon = True
+    try:
+        for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+            if hasattr(signal, name):
+                try:
+                    signals[name] = signal.signal(getattr(signal, name), on_signal)
+                except (ValueError, OSError):
+                    pass
+        timer.start()
+        try:
+            run()
+        except Stopped:
+            pass
+        except Exception as ex:  # noqa: BLE001 - reported as a stopped run, never as a result
+            import traceback
+            traceback.print_exc()
+            failure.append("%s: %s" % (type(ex).__name__, ex))
+            ctl.stop("error")
+        timer.cancel()
+        code = finish()
     finally:
+        timer.cancel()
+        for name, old in signals.items():
+            signal.signal(getattr(signal, name), old)
         for lane in lanes.values():
             if isinstance(lane, Lane):
                 lane.release()
         shutil.rmtree(tmp, ignore_errors=True)
-
-    flush()
-    print("violations: %(killed)d killed, %(survived)d survived, %(broken)d broken" % counts +
-          " (%d s)" % round(time.time() - started))
-    return 1 if counts["survived"] or counts["broken"] else 0
+    return code
 
 
 # ---------- main ----------
@@ -980,9 +1793,29 @@ def main():
                    help="set stale proven records back to tests_pass in requirements.json")
     m = sub.add_parser("map", help="print the feature map")
     m.add_argument("--write", action="store_true", help="write it to %s in the home" % MAP_FILE)
-    v = sub.add_parser("violations", help="confirm each violation patch is caught")
-    v.add_argument("ids", nargs="*", help="requirement ids (default: every requirement that has patches)")
+    v = sub.add_parser("violations", help="confirm each violation patch is caught",
+                       description="Tries violation patches against their requirements' named checks. Say which: "
+                                   "requirement ids, --changed, --security or --all. A run stops itself at its "
+                                   "limit and then says which patches finished and which never ran.")
+    v.add_argument("ids", nargs="*", help="requirement ids")
+    v.add_argument("--changed", nargs="?", const=True, default=None, metavar="BASE",
+                   help="only requirements whose code paths, named tests or patch files changed since the merge "
+                        "base with BASE (default: the repo's main branch); the run after editing a test or a patch")
     v.add_argument("--security", action="store_true", help="only requirements marked security")
+    v.add_argument("--all", action="store_true",
+                   help="every requirement that has patches: the full run, which is never started unless asked for")
+    v.add_argument("--duplicates", action="store_true",
+                   help="run nothing and remove nothing: list patches that change the same lines of the same file "
+                        "as another patch of their requirement and were killed by the same check, from the results "
+                        "earlier runs recorded")
+    v.add_argument("--every-check", action="store_true",
+                   help="run every named check for every patch, also a check that names its inputs and whose "
+                        "inputs the patch does not touch (to confirm the inputs hide nothing)")
+    v.add_argument("--rest", action="store_true",
+                   help="carry on after a stopped run: try only the patches with no result recorded at this "
+                        "commit, and print the recorded results of the others as they were")
+    v.add_argument("--limit", type=int, default=LIMIT, metavar="SECONDS",
+                   help="stop the whole run after this long (default and most: %d)" % LIMIT)
     v.add_argument("--copy", action="store_true",
                    help="copy the whole working folder instead of a git worktree (for checks that need untracked files)")
     v.add_argument("--timeout", type=int, default=600, help="seconds allowed per check run (default 600)")
@@ -993,6 +1826,31 @@ def main():
                    help="use new copies made for this run and thrown away after it, instead of the warm ones "
                         "kept in the estack cache folder")
     args = ap.parse_args()
+
+    if args.cmd == "violations":
+        problem = None
+        if not 1 <= args.limit <= LIMIT:
+            problem = "--limit is in seconds, from 1 to %d; a run may not be given longer than %d s" % (LIMIT, LIMIT)
+        elif args.all and (args.ids or args.security or args.changed is not None or args.duplicates):
+            problem = "--all is every requirement; give it alone"
+        elif args.changed is not None and (args.ids or args.duplicates):
+            problem = ("--changed picks the requirements itself; give no ids with it "
+                       "(a word after --changed is the base to compare with)")
+        elif args.rest and args.duplicates:
+            problem = "--rest carries on a run; --duplicates runs nothing"
+        elif not (args.ids or args.security or args.changed is not None or args.all or args.duplicates):
+            problem = ("say which patches: requirement ids, --changed (what this branch changed), --security, "
+                       "or --all for the full run over every requirement")
+        if problem:
+            v.print_usage()
+            print("estack violations: " + problem)
+            return 2
+
+    if args.cmd == "violations" and args.rest and args.copy:
+        v.print_usage()
+        print("estack violations: --rest goes by results recorded for a commit; --copy tests the working folder, "
+              "which no recorded result describes. Give one of them")
+        return 2
 
     home_path = os.path.abspath(args.home) if args.home else find_home(os.getcwd())
     if not home_path or not os.path.isfile(os.path.join(home_path, "requirements.json")):
